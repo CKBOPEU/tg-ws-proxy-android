@@ -84,6 +84,7 @@ android {
         create("release") {
             if (releaseKeyFile != null) {
                 storeFile = releaseKeyFile
+                storeType = if (releaseKeyFile.extension.equals("jks", ignoreCase = true)) "jks" else "pkcs12"
                 storePassword = signingValue("RELEASE_KEYSTORE_PASSWORD", "KEYSTORE_PASSWORD")
                 keyAlias = signingValue("RELEASE_KEY_ALIAS", "KEY_ALIAS")
                 keyPassword = signingValue("RELEASE_KEY_PASSWORD", "KEY_PASSWORD")

@@ -78,7 +78,7 @@ fun openTelegram(context: Context, url: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsTab(settingsStore: SettingsStore) {
+fun SettingsTab(settingsStore: SettingsStore, onOpenUpdateSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isRunning by ProxyService.isRunning.collectAsStateWithLifecycle()
@@ -213,7 +213,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
         ) {
             Text(
                 text = stringResource(com.amurcanov.tgwsproxy.R.string.settings),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -399,8 +399,14 @@ fun SettingsTab(settingsStore: SettingsStore) {
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        }
 
+        Spacer(Modifier.height(12.dp))
+        AppSectionCard {
+            Text(
+                stringResource(com.amurcanov.tgwsproxy.R.string.aero_run_mode),
+                style = MaterialTheme.typography.titleMedium
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -583,6 +589,19 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     }
                 }
             }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        AppSectionCard {
+            Text(
+                stringResource(com.amurcanov.tgwsproxy.R.string.aero_extra),
+                style = MaterialTheme.typography.titleMedium
+            )
+            OutlinedButton(
+                onClick = onOpenUpdateSettings,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text(stringResource(com.amurcanov.tgwsproxy.R.string.aero_update_settings)) }
         }
 
         Spacer(Modifier.height(12.dp))

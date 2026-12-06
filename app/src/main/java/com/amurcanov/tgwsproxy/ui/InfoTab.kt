@@ -166,7 +166,7 @@ fun InfoTab(settingsStore: SettingsStore) {
         ) {
             Text(
                 text = stringResource(R.string.info),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -294,7 +294,7 @@ fun InfoTab(settingsStore: SettingsStore) {
 
         ExpandableSectionCard(
             title = stringResource(R.string.upstream_credits),
-            itemCount = stringResource(R.string.links_count, 5),
+            itemCount = stringResource(R.string.links_count, 4),
             expanded = projectExpanded,
             onToggle = { projectExpanded = !projectExpanded },
             icon = {
@@ -361,19 +361,6 @@ fun InfoTab(settingsStore: SettingsStore) {
                     )
                 }
             )
-            ProjectLinkRow(
-                title = stringResource(R.string.open_source_license),
-                subtitle = stringResource(R.string.open_source_license_detail),
-                onClick = { openUrlInBrowser(context, "$AndroidForkRepoUrl/blob/main/LICENSE") },
-                icon = {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_github),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            )
 
         }
 
@@ -421,7 +408,7 @@ fun InfoTab(settingsStore: SettingsStore) {
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp,
                 modifier = Modifier
@@ -518,37 +505,40 @@ fun InfoTab(settingsStore: SettingsStore) {
 @Composable
 private fun InfoHeroCard() {
     val context = LocalContext.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Image(
+            painter = painterResource(R.drawable.kopytov_digital_wordmark),
+            contentDescription = "KOPYTOV DIGITAL",
+            modifier = Modifier.width(224.dp).height(63.dp).clip(RoundedCornerShape(8.dp))
+        )
+        AeroLinkTitle()
+        Surface(shape = RoundedCornerShape(14.dp), color = colors.primaryContainer) {
             Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall
-            )
-            Text(
-                text = "v${BuildConfig.VERSION_NAME}",
+                text = stringResource(R.string.aero_version, BuildConfig.VERSION_NAME),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
+                color = colors.onPrimaryContainer
             )
-            Text(
-                text = stringResource(R.string.hero_description),
-                style = MaterialTheme.typography.bodyMedium
+        }
+        Text(stringResource(R.string.aero_subtitle), color = colors.onSurfaceVariant)
+        AppSectionCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+            ProjectLinkRow(
+                title = stringResource(R.string.android_fork_repo),
+                subtitle = stringResource(R.string.android_fork_repo_subtitle),
+                onClick = { openUrlInBrowser(context, AndroidForkRepoUrl) },
+                icon = { Icon(painterResource(R.drawable.ic_github), contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
-            Image(
-                painter = painterResource(R.drawable.kopytov_digital_wordmark),
-                contentDescription = "KOPYTOV DIGITAL",
-                modifier = Modifier.width(220.dp).height(62.dp).clip(RoundedCornerShape(8.dp))
+            ProjectLinkRow(
+                title = stringResource(R.string.open_source_license),
+                subtitle = stringResource(R.string.open_source_license_detail),
+                onClick = { openUrlInBrowser(context, "$AndroidForkRepoUrl/blob/main/LICENSE") },
+                icon = { Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp)) }
             )
-            Button(onClick = { openUrlInBrowser(context, AndroidForkRepoUrl) }) {
-                Text(stringResource(R.string.android_fork_repo))
-            }
         }
     }
 }

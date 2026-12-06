@@ -157,4 +157,17 @@
     <string name="upstream_credits">Авторы исходника и лицензия</string>
     <string name="open_source_license">Лицензия исходного кода</string>
     <string name="open_source_license_detail">GNU GPL v3</string>
+    <string name="nav_about_display">О\nприложении</string>
+    <string name="aero_subtitle">Прокси для Telegram</string>
+    <string name="aero_direct">Прямой маршрут</string>
+    <string name="aero_direct_caption">Подключение напрямую</string>
+    <string name="aero_cf">Режим Cloudflare</string>
+    <string name="aero_cf_caption">Запасной маршрут</string>
+    <string name="aero_background_caption">Поддержание подключения</string>
+    <string name="aero_start">Запустить прокси</string>
+    <string name="aero_stop">Остановить прокси</string>
+    <string name="aero_run_mode">Режим работы</string>
+    <string name="aero_extra">Дополнительно</string>
+    <string name="aero_update_settings">Параметры обновлений</string>
+    <string name="aero_version">Версия %1$s</string>
 </resources>

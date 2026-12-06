@@ -157,4 +157,17 @@
     <string name="upstream_credits">Upstream authors and license</string>
     <string name="open_source_license">Open-source license</string>
     <string name="open_source_license_detail">GNU GPL v3</string>
+    <string name="nav_about_display">About</string>
+    <string name="aero_subtitle">Proxy for Telegram</string>
+    <string name="aero_direct">Direct route</string>
+    <string name="aero_direct_caption">Connect directly</string>
+    <string name="aero_cf">Cloudflare mode</string>
+    <string name="aero_cf_caption">Fallback route</string>
+    <string name="aero_background_caption">Keep the proxy running</string>
+    <string name="aero_start">Start proxy</string>
+    <string name="aero_stop">Stop proxy</string>
+    <string name="aero_run_mode">Operating mode</string>
+    <string name="aero_extra">More</string>
+    <string name="aero_update_settings">Update options</string>
+    <string name="aero_version">Version %1$s</string>
 </resources>

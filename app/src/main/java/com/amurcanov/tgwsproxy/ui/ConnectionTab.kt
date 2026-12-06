@@ -7,34 +7,37 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amurcanov.tgwsproxy.BuildConfig
@@ -127,22 +130,6 @@ fun ConnectionTab(settingsStore: SettingsStore) {
         }
     }
 
-    val isActiveVisual = isRunning || isStarting
-    val logoScale by animateFloatAsState(
-        targetValue = if (isActiveVisual) 1.12f else 0.94f,
-        animationSpec = tween(durationMillis = 650, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
-        label = "logo_scale"
-    )
-    val verifiedReveal by animateFloatAsState(
-        targetValue = if (isVerifiedRunning) 1f else 0f,
-        animationSpec = if (isVerifiedRunning) {
-            tween(durationMillis = 620, easing = FastOutSlowInEasing)
-        } else {
-            snap()
-        },
-        label = "verified_logo_reveal"
-    )
-    val logoInteractionSource = remember { MutableInteractionSource() }
     val statusColor by animateColorAsState(
         targetValue = if (isVerifiedRunning) {
             MaterialTheme.colorScheme.primary
@@ -152,92 +139,64 @@ fun ConnectionTab(settingsStore: SettingsStore) {
         label = "connection_status_color"
     )
 
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 0.dp, bottom = 16.dp)
+            .padding(top = 22.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        AeroLinkTitle()
+        Text(
+            text = stringResource(R.string.aero_subtitle),
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium
+        )
+        Image(
+            painter = painterResource(R.drawable.proxy_launcher),
+            contentDescription = null,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.section_launch),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+                .padding(vertical = 10.dp)
+                .size(124.dp)
+                .clip(RoundedCornerShape(28.dp))
+        )
+
+        if (!isRunning && !isStarting) {
+            AeroLinkFeature(Icons.Default.Link, R.string.aero_direct, R.string.aero_direct_caption)
+            AeroLinkFeature(Icons.Default.Cloud, R.string.aero_cf, R.string.aero_cf_caption)
+            AeroLinkFeature(Icons.Default.BatteryStd, R.string.background_work, R.string.aero_background_caption)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
+        Button(
+            onClick = if (isRunning || isStarting) disconnectAction else connectAction,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            shape = RoundedCornerShape(18.dp)
         ) {
-            AppSectionCard(
-                modifier = Modifier
-                    .fillMaxWidth()
+            Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(if (isRunning || isStarting) R.string.aero_stop else R.string.aero_start))
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant)
+        ) {
+            Row(
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(180.dp)
-                            .clip(RoundedCornerShape(40.dp))
-                            .clickable(
-                                interactionSource = logoInteractionSource,
-                                indication = null,
-                                onClick = if (isActiveVisual) disconnectAction else connectAction
-                            )
-                            .scale(logoScale)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_telegram_logo),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
-                            alpha = 0.52f
-                        )
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_telegram_logo),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawWithContent {
-                                    if (verifiedReveal > 0f) {
-                                        val radius = maxOf(size.width, size.height) * verifiedReveal
-                                        val revealPath = Path().apply {
-                                            addOval(
-                                                Rect(
-                                                    left = center.x - radius,
-                                                    top = center.y - radius,
-                                                    right = center.x + radius,
-                                                    bottom = center.y + radius
-                                                )
-                                            )
-                                        }
-                                        clipPath(revealPath) { this@drawWithContent.drawContent() }
-                                    }
-                                }
-                        )
-                    }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        textAlign = TextAlign.Center
-                    )
+                Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+                Text(statusText, color = statusColor, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
 
+        if (isRunning) {
+            AppSectionCard {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -327,7 +286,41 @@ fun ConnectionTab(settingsStore: SettingsStore) {
                             }
                         }
                     }
-                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AeroLinkTitle() {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        buildAnnotatedString {
+            append("Aero")
+            withStyle(SpanStyle(color = accent)) { append("Link") }
+        },
+        fontStyle = FontStyle.Italic,
+        fontWeight = FontWeight.Black,
+        fontSize = 42.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1
+    )
+}
+
+@Composable
+private fun AeroLinkFeature(icon: ImageVector, title: Int, caption: Int) {
+    val colors = MaterialTheme.colorScheme
+    AppSectionCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(colors.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                Text(stringResource(caption), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }

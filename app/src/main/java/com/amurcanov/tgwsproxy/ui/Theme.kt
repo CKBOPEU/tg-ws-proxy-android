@@ -74,33 +74,33 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFA6FF3D),
-    onPrimary = Color(0xFF182800),
-    primaryContainer = Color(0xFF30491D),
-    onPrimaryContainer = Color(0xFFD9FCB1),
-    secondary = Color(0xFFC0D2B7),
-    onSecondary = Color(0xFF22301E),
-    secondaryContainer = Color(0xFF293729),
-    onSecondaryContainer = Color(0xFFE3EDD9),
-    tertiary = Color(0xFFB6CAB7),
-    onTertiary = Color(0xFF203322),
-    tertiaryContainer = Color(0xFF334638),
-    onTertiaryContainer = Color(0xFFDCE8DA),
-    background = Color(0xFF0D1210),
-    onBackground = Color(0xFFE8ECE7),
-    surface = Color(0xFF141C17),
-    onSurface = Color(0xFFE8ECE7),
-    surfaceVariant = Color(0xFF263029),
-    onSurfaceVariant = Color(0xFFC2CEC1),
-    surfaceContainer = Color(0xFF1A231D),
-    surfaceContainerHigh = Color(0xFF222D25),
-    surfaceContainerHighest = Color(0xFF2B392E),
-    outline = Color(0xFF8C9B89),
-    outlineVariant = Color(0xFF435347),
-    inverseSurface = Color(0xFFE8ECE7),
-    inverseOnSurface = Color(0xFF18231C),
+    primary = Color(0xFFA2BF70),
+    onPrimary = Color(0xFF10170C),
+    primaryContainer = Color(0xFF263321),
+    onPrimaryContainer = Color(0xFFDBEBC4),
+    secondary = Color(0xFFBFCBCD),
+    onSecondary = Color(0xFF242C2F),
+    secondaryContainer = Color(0xFF242D30),
+    onSecondaryContainer = Color(0xFFD9E5E5),
+    tertiary = Color(0xFFB3C0C3),
+    onTertiary = Color(0xFF273034),
+    tertiaryContainer = Color(0xFF344044),
+    onTertiaryContainer = Color(0xFFD8E4E6),
+    background = Color(0xFF0E1113),
+    onBackground = Color(0xFFEFF1F0),
+    surface = Color(0xFF191E22),
+    onSurface = Color(0xFFEFF1F0),
+    surfaceVariant = Color(0xFF252C30),
+    onSurfaceVariant = Color(0xFFAAB4B4),
+    surfaceContainer = Color(0xFF1C2226),
+    surfaceContainerHigh = Color(0xFF22292D),
+    surfaceContainerHighest = Color(0xFF2C3539),
+    outline = Color(0xFF829093),
+    outlineVariant = Color(0xFF364044),
+    inverseSurface = Color(0xFFEFF1F0),
+    inverseOnSurface = Color(0xFF1B2326),
     inversePrimary = Color(0xFF365400),
-    surfaceTint = Color(0xFFA6FF3D),
+    surfaceTint = Color(0xFFA2BF70),
 )
 
 // ═══ Расширенные цвета для кастомных элементов ═══
@@ -124,7 +124,7 @@ object AppColors {
     val terminalRed = Color(0xFFEF5350)
     val terminalOrange = Color(0xFFFF7043)
     val terminalYellow = Color(0xFFFFC107)
-    val terminalCounter = Color(0xFFA6FF3D)
+    val terminalCounter = Color(0xFFA2BF70)
 
     val github = Color(0xFF24292E)
     val githubDark = Color(0xFF293729)

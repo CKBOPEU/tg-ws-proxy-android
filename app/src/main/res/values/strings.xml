@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Telegram WS Proxy</string>
+    <string name="app_name">AeroLink</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_connected">Connected</string>
     <string name="status_disconnected">Disconnected</string>
@@ -32,7 +32,7 @@
     <string name="event_log">Event log</string>
     <string name="clear">Clear</string>
     <string name="null_logs_disabled">NULL - logs disabled</string>
-    <string name="info">Info</string>
+    <string name="info">About</string>
     <string name="update_checking">Checking GitHub releases...</string>
     <string name="update_available_on_github">Version %1$s is available on GitHub</string>
     <string name="update_latest_version">Latest version: %1$s</string>
@@ -148,10 +148,13 @@
     <string name="background_work_restricted">Restricted: the phone may unload the proxy after a few hours. Tap and allow background work — this applies only to this app.</string>
     <string name="stale_secret_title">Telegram is using an old proxy key</string>
     <string name="stale_secret_text">Telegram keeps connecting with a key from an old proxy entry. In Telegram open Settings → Data and Storage → Proxy, delete all 127.0.0.1 entries, then tap “Apply in Telegram” in this app.</string>
-    <string name="maintainer">Developer</string>
-    <string name="maintainer_subtitle">Alexingin — current maintainer</string>
+    <string name="maintainer">Upstream maintainer</string>
+    <string name="maintainer_subtitle">Alexingin · upstream Android fork</string>
     <string name="help_background_title">Background work</string>
     <string name="help_background_text">The proxy runs as a service with a notification. “Keep the phone awake” holds the CPU only while Telegram is transferring something. If the firmware still unloads the proxy (OnePlus, Xiaomi, Huawei and others do this), it comes back on its own: when you open the quick settings or the app, and via a system alarm every 15 minutes. To reduce unloads, allow background work in the “Background work” row in settings — this applies only to the proxy. The reason for the last stop is shown in the logs in the line starting with «Прошлый процесс завершён».</string>
     <string name="help_h2_title">Media via Cloudflare HTTP/2</string>
     <string name="help_h2_text">An experimental route from the original TgWsProxy: if the direct route does not work, photos, videos and files go through Cloudflare as HTTP/2 requests over one shared connection. It needs access to Cloudflare on port 443, so this route is not used on mobile data. If HTTP/2 is unavailable, the proxy falls back to the usual route by itself.</string>
+    <string name="upstream_credits">Upstream authors and license</string>
+    <string name="open_source_license">Open-source license</string>
+    <string name="open_source_license_detail">GNU GPL v3</string>
 </resources>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Telegram WS Proxy</string>
+    <string name="app_name">AeroLink</string>
     <string name="status_connecting">Подключение</string>
     <string name="status_connected">Подключено</string>
     <string name="status_disconnected">Отключено</string>
@@ -32,7 +32,7 @@
     <string name="event_log">Лог событий</string>
     <string name="clear">Очистить</string>
     <string name="null_logs_disabled">NULL - логи отключены</string>
-    <string name="info">Информация</string>
+    <string name="info">О приложении</string>
     <string name="update_checking">Проверяем GitHub releases...</string>
     <string name="update_available_on_github">На GitHub доступна версия %1$s</string>
     <string name="update_latest_version">Последняя версия: %1$s</string>
@@ -148,10 +148,13 @@
     <string name="background_work_restricted">Ограничено: телефон может выгрузить прокси через несколько часов. Нажмите и разрешите работу в фоне — это касается только этого приложения.</string>
     <string name="stale_secret_title">Telegram использует старый ключ прокси</string>
     <string name="stale_secret_text">Telegram подключается с ключом от старой записи прокси. В Telegram откройте Настройки → Данные и память → Прокси, удалите все записи 127.0.0.1 и нажмите «Применить в Telegram» в этом приложении.</string>
-    <string name="maintainer">Разработчик</string>
-    <string name="maintainer_subtitle">Alexingin — поддерживает проект сейчас</string>
+    <string name="maintainer">Разработчик исходного форка</string>
+    <string name="maintainer_subtitle">Alexingin · исходный форк для Android</string>
     <string name="help_background_title">Работа в фоне</string>
     <string name="help_background_text">Прокси работает как сервис с уведомлением. «Не давать телефону засыпать» держит процессор, только пока Telegram что-то передаёт. Если прошивка всё же выгрузит прокси (так делают OnePlus, Xiaomi, Huawei и др.), он поднимется сам: при открытии шторки или приложения и по системному будильнику раз в 15 минут. Чтобы выгрузок было меньше, разрешите приложению работу в фоне в строке «Работа в фоне» в настройках — это касается только прокси. Причина последней остановки видна в логах в строке «Прошлый процесс завершён».</string>
     <string name="help_h2_title">Медиа через Cloudflare по HTTP/2</string>
     <string name="help_h2_text">Экспериментальный маршрут из оригинального TgWsProxy: если прямой маршрут не работает, фото, видео и файлы идут через Cloudflare HTTP/2-запросами по одному общему подключению. Нужен доступ к Cloudflare по порту 443, поэтому на мобильном интернете этот маршрут не используется. Если HTTP/2 недоступен, прокси сам возвращается к обычному маршруту.</string>
+    <string name="upstream_credits">Авторы исходника и лицензия</string>
+    <string name="open_source_license">Лицензия исходного кода</string>
+    <string name="open_source_license_detail">GNU GPL v3</string>
 </resources>

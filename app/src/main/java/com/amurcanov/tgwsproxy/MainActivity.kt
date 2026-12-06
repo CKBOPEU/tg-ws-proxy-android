@@ -134,17 +134,13 @@ class MainActivity : ComponentActivity() {
             val settingsStore = remember { SettingsStore(context) }
             val themeMode by settingsStore.themeMode
                 .collectAsStateWithLifecycle(initialValue = "system")
-            val isDynamicColor by settingsStore.isDynamicColor
-                .collectAsStateWithLifecycle(initialValue = true)
-            val themePalette by settingsStore.themePalette
-                .collectAsStateWithLifecycle(initialValue = "indigo")
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(settingsStore) {
                 settingsStore.migrateLegacyDefaults()
             }
 
-            TgWsProxyTheme(themeMode = themeMode, dynamicColor = isDynamicColor, themePalette = themePalette) {
+            TgWsProxyTheme(themeMode = themeMode) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
                         density = androidx.compose.ui.platform.LocalDensity.current.density,
@@ -165,14 +161,6 @@ class MainActivity : ComponentActivity() {
                                     currentTheme = themeMode,
                                     onThemeChange = { mode ->
                                         scope.launch { settingsStore.saveThemeMode(mode) }
-                                    },
-                                    isDynamicColor = isDynamicColor,
-                                    onDynamicColorChange = { dc ->
-                                        scope.launch { settingsStore.saveDynamicColor(dc) }
-                                    },
-                                    currentPalette = themePalette,
-                                    onPaletteChange = { pal ->
-                                        scope.launch { settingsStore.saveThemePalette(pal) }
                                     }
                                 )
                             }

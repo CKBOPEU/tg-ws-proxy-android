@@ -438,6 +438,7 @@ private fun ProxyNavigationBar(
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         val trackPadding = 8.dp
+        val navLabelFontSize = (maxWidth.value / 33f).coerceIn(8.5f, 11f).sp
         val itemWidth = (maxWidth - trackPadding * 2) / navItems.size
         val indicatorOffset = trackPadding + itemWidth * dragVisualIndex
 
@@ -492,7 +493,7 @@ private fun ProxyNavigationBar(
                             Text(
                                 text = item.displayLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = (maxWidth.value / 33f).coerceIn(8.5f, 11f).sp,
+                                    fontSize = navLabelFontSize,
                                     lineHeight = 12.sp, letterSpacing = 0.sp
                                 ),
                                 textAlign = TextAlign.Center,

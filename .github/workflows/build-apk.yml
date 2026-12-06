@@ -126,10 +126,22 @@ jobs:
           path: lab/*.apk
           if-no-files-found: error
 
+      - name: Test release descriptor generation
+        run: python3 -m unittest discover -s ci -p 'test_*.py'
+
+      - name: Generate stable update descriptor
+        if: startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.prerelease == 'false'
+        run: |
+          python3 ci/make_update_manifest.py "$GITHUB_REF_NAME" \
+            "dist/tg-ws-proxy-${GITHUB_REF_NAME#v}-universal.apk" dist/update.json
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            ${{ steps.ver.outputs.prerelease == 'false' && 'dist/update.json' || '' }}
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ steps.ver.outputs.prerelease }}

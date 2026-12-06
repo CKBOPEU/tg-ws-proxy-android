@@ -29,7 +29,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.amurcanov.tgwsproxy.AppReleaseInfo
-import com.amurcanov.tgwsproxy.RemoteVersionSource
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.amurcanov.tgwsproxy.prepareUpdate
+import com.amurcanov.tgwsproxy.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppUpdateDialog(
@@ -37,14 +47,17 @@ fun AppUpdateDialog(
     onPostpone: () -> Unit,
     onUpdate: () -> Unit
 ) {
-    val isTagOnly = release.source == RemoteVersionSource.Tag
-    val title = if (isTagOnly) stringResource(com.amurcanov.tgwsproxy.R.string.update_new_tag_title) else stringResource(com.amurcanov.tgwsproxy.R.string.update_available_title)
-    val description = if (isTagOnly) {
-        stringResource(com.amurcanov.tgwsproxy.R.string.update_new_tag_description, release.versionTag)
-    } else {
-        stringResource(com.amurcanov.tgwsproxy.R.string.update_available_description, release.versionTag)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloading by remember(release) { mutableStateOf(false) }
+    var message by remember(release) { mutableIntStateOf(0) }
+    val title = stringResource(R.string.update_available_title)
+    val description = when {
+        downloading -> stringResource(R.string.update_downloading)
+        message != 0 -> stringResource(message)
+        else -> stringResource(R.string.update_available_description, release.versionTag)
     }
-    val actionLabel = stringResource(com.amurcanov.tgwsproxy.R.string.update_action)
+    val actionLabel = stringResource(R.string.update_action)
 
     Dialog(
         onDismissRequest = {},
@@ -105,6 +118,7 @@ fun AppUpdateDialog(
                 ) {
                     OutlinedButton(
                         onClick = onPostpone,
+                        enabled = !downloading,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -117,7 +131,33 @@ fun AppUpdateDialog(
                     }
 
                     Button(
-                        onClick = onUpdate,
+                        enabled = !downloading,
+                        onClick = {
+                            downloading = true
+                            scope.launch {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                        message = R.string.update_allow_install
+                                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:${context.packageName}")))
+                                    } else {
+                                        val apk = prepareUpdate(context, release)
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+                                        context.startActivity(Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                        onUpdate()
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    android.util.Log.w("TgWsProxy", "Update installation failed", e)
+                                    message = R.string.update_install_failed
+                                } finally {
+                                    downloading = false
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),

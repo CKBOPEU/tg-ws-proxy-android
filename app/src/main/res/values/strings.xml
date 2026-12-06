@@ -100,7 +100,11 @@
     <string name="update_new_tag_title">New tag found</string>
     <string name="update_available_title">Update available</string>
     <string name="update_new_tag_description">GitHub has a newer tag %1$s. It looks like the published release has not caught up yet.</string>
-    <string name="update_available_description">A new app version %1$s is out. You can open the release page and update manually.</string>
+    <string name="update_available_description">Download version %1$s and confirm installation in Android.</string>
+    <string name="update_no_release">No stable release is available yet.</string>
+    <string name="update_downloading">Downloading and checking the APK…</string>
+    <string name="update_allow_install">Allow installation from this app, return here and tap Update.</string>
+    <string name="update_install_failed">Could not download, verify or open the update. Try again.</string>
     <string name="update_action">Update</string>
     <string name="later">Later</string>
     <string name="background_request_failed">Could not request background work</string>

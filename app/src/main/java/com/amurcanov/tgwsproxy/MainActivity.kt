@@ -61,7 +61,6 @@ import com.amurcanov.tgwsproxy.ui.InfoTab
 import com.amurcanov.tgwsproxy.ui.LogsTab
 import com.amurcanov.tgwsproxy.ui.SettingsTab
 import com.amurcanov.tgwsproxy.ui.TgWsProxyTheme
-import com.amurcanov.tgwsproxy.ui.openUrlInBrowser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -254,16 +253,13 @@ fun MainContent(settingsStore: SettingsStore) {
         if (!isActive) return@LaunchedEffect
 
         val checkedAt = System.currentTimeMillis()
-        val release = fetchLatestReleaseInfo(currentVersion)
-        settingsStore.saveUpdateState(
-            lastCheckAt = checkedAt,
-            latestVersion = release?.versionTag ?: "",
-            error = if (release == null) context.getString(R.string.update_check_failed_short) else ""
-        )
+        val result = fetchLatestReleaseInfo()
+        val release = result.getOrNull()
 
-        if (release == null) {
+
+        if (result.isFailure) {
             Log.w("TgWsProxy", "[WARN] Update check: no release info, local=$currentVersion")
-        } else {
+        } else if (release != null) {
             val hasUpdate = isNewerVersion(currentVersion, release.versionTag)
             val isPostponed =
                 currentUpdatePostponeVersion == release.versionTag && checkedAt < currentUpdatePostponeUntil
@@ -273,10 +269,15 @@ fun MainContent(settingsStore: SettingsStore) {
             )
 
             if (hasUpdate && !isPostponed) {
-                settingsStore.saveUpdateDialogShown(release.versionTag, checkedAt)
                 pendingRelease = release
+                settingsStore.saveUpdateDialogShown(release.versionTag, checkedAt)
             }
         }
+        settingsStore.saveUpdateState(
+            lastCheckAt = checkedAt,
+            latestVersion = release?.versionTag ?: "",
+            error = if (result.isFailure) context.getString(R.string.update_check_failed_short) else ""
+        )
     }
 
     Scaffold(
@@ -387,7 +388,6 @@ fun MainContent(settingsStore: SettingsStore) {
                         action = UPDATE_DIALOG_ACTION_UPDATE,
                         actedAt = System.currentTimeMillis()
                     )
-                    openUrlInBrowser(context, release.releaseUrl)
                 }
             }
         )

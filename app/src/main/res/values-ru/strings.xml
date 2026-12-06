@@ -100,7 +100,11 @@
     <string name="update_new_tag_title">Найден новый tag</string>
     <string name="update_available_title">Доступно обновление</string>
     <string name="update_new_tag_description">На GitHub обнаружен более новый tag %1$s. Похоже, опубликованный release ещё не догнал его.</string>
-    <string name="update_available_description">Вышла новая версия приложения %1$s. Можно открыть страницу релиза и обновиться вручную.</string>
+    <string name="update_available_description">Скачать версию %1$s и подтвердить установку в Android.</string>
+    <string name="update_no_release">Стабильный релиз пока не опубликован.</string>
+    <string name="update_downloading">Скачиваем и проверяем APK…</string>
+    <string name="update_allow_install">Разреши установку из этого приложения, вернись и нажми «Обновить».</string>
+    <string name="update_install_failed">Не удалось скачать, проверить или открыть обновление. Попробуй ещё раз.</string>
     <string name="update_action">Обновить</string>
     <string name="later">Позже</string>
     <string name="background_request_failed">Не удалось запросить работу в фоне</string>

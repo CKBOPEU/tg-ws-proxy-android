@@ -12,11 +12,11 @@ android {
     defaultConfig {
         // Свой applicationId: с чужим именем пакета, но другой подписью Play Защита
         // считает APK подменённым и блокирует. Пространство имён кода (namespace) прежнее.
-        applicationId = "io.github.alexingin.tgwsproxy"
+        applicationId = "io.github.ckbopeu.tgwsproxy"
         targetSdk = 35
-        versionCode = 134
+        versionCode = 135
         // Для тестовых сборок CI добавляет суффикс: -PversionSuffix=-dev.42
-        versionName = "1.3.2" + (project.findProperty("versionSuffix")?.toString() ?: "")
+        versionName = "1.3.3" + (project.findProperty("versionSuffix")?.toString() ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

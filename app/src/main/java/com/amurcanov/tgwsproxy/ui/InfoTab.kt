@@ -285,16 +285,19 @@ fun InfoTab(settingsStore: SettingsStore) {
                     isCheckingUpdates = true
                     scope.launch {
                         val checkedAt = System.currentTimeMillis()
-                        val release = fetchLatestReleaseInfo(currentVersion)
+                        val result = fetchLatestReleaseInfo()
+                        val release = result.getOrNull()
                         settingsStore.saveUpdateState(
                             lastCheckAt = checkedAt,
                             latestVersion = release?.versionTag ?: "",
-                            error = if (release == null) context.getString(R.string.update_check_failed_short) else ""
+                            error = if (result.isFailure) context.getString(R.string.update_check_failed_short) else ""
                         )
                         isCheckingUpdates = false
 
                         if (release == null) {
-                            val message = if (updateLatestVersion.isNotBlank()) {
+                            val message = if (result.isSuccess) {
+                                context.getString(R.string.update_no_release)
+                            } else if (updateLatestVersion.isNotBlank()) {
                                 context.getString(R.string.update_check_failed_known, updateLatestVersion)
                             } else {
                                 context.getString(R.string.update_check_failed)
@@ -448,7 +451,6 @@ fun InfoTab(settingsStore: SettingsStore) {
                         action = UPDATE_DIALOG_ACTION_UPDATE,
                         actedAt = System.currentTimeMillis()
                     )
-                    openUrlInBrowser(context, release.releaseUrl)
                 }
             }
         )

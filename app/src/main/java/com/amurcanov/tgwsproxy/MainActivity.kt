@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -172,8 +174,7 @@ class MainActivity : ComponentActivity() {
 
 private data class NavItem(
     val label: String,
-    val iconRes: androidx.compose.ui.graphics.vector.ImageVector,
-    val displayLabel: String = label
+    val iconRes: androidx.compose.ui.graphics.vector.ImageVector
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -199,7 +200,7 @@ fun MainContent(settingsStore: SettingsStore) {
         NavItem(stringResource(R.string.nav_proxy), Icons.Default.PowerSettingsNew),
         NavItem(stringResource(R.string.settings), Icons.Default.Settings),
         NavItem(stringResource(R.string.nav_logs), Icons.Default.Terminal),
-        NavItem(stringResource(R.string.info), Icons.Default.Info, stringResource(R.string.nav_about_display))
+        NavItem(stringResource(R.string.info), Icons.Default.Info)
     )
     val safeBottomInset = with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() }
     val navOverlayReserve = safeBottomInset + 96.dp
@@ -438,8 +439,20 @@ private fun ProxyNavigationBar(
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         val trackPadding = 8.dp
-        val navLabelFontSize = (maxWidth.value / 33f).coerceIn(8.5f, 11f).sp
         val itemWidth = (maxWidth - trackPadding * 2) / navItems.size
+        val labelMeasurer = rememberTextMeasurer()
+        val navLabelStyle = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp
+        )
+        val availablePx = with(LocalDensity.current) { (itemWidth - 4.dp).toPx() }
+        val widestLabelPx = navItems.maxOf {
+            labelMeasurer.measure(
+                text = AnnotatedString(it.label),
+                style = navLabelStyle.copy(fontWeight = FontWeight.SemiBold),
+                softWrap = false, maxLines = 1
+            ).size.width
+        }.coerceAtLeast(1)
+        val navLabelFontSize = (11f * ((availablePx - 2f) / widestLabelPx).coerceIn(0.1f, 1f)).sp
         val indicatorOffset = trackPadding + itemWidth * dragVisualIndex
 
         Surface(
@@ -491,15 +504,13 @@ private fun ProxyNavigationBar(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = item.displayLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = navLabelFontSize,
-                                    lineHeight = 12.sp, letterSpacing = 0.sp
-                                ),
+                                text = item.label,
+                                style = navLabelStyle.copy(fontSize = navLabelFontSize),
                                 textAlign = TextAlign.Center,
                                 fontWeight = if (emphasis > 0.55f) FontWeight.SemiBold else FontWeight.Medium,
                                 color = iconColor,
-                                maxLines = 2
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
                     }

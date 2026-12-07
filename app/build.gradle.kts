@@ -14,9 +14,9 @@ android {
         // считает APK подменённым и блокирует. Пространство имён кода (namespace) прежнее.
         applicationId = "io.github.ckbopeu.tgwsproxy"
         targetSdk = 35
-        versionCode = 137
+        versionCode = 138
         // Для тестовых сборок CI добавляет суффикс: -PversionSuffix=-dev.42
-        versionName = "1.3.5" + (project.findProperty("versionSuffix")?.toString() ?: "")
+        versionName = "1.3.6" + (project.findProperty("versionSuffix")?.toString() ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

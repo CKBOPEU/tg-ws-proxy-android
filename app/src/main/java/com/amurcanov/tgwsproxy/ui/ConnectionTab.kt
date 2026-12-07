@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,7 +32,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -155,13 +158,11 @@ fun ConnectionTab(settingsStore: SettingsStore) {
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.titleMedium
         )
-        Image(
-            painter = painterResource(R.drawable.proxy_launcher),
-            contentDescription = null,
-            modifier = Modifier
-                .padding(vertical = 10.dp)
-                .size(124.dp)
-                .clip(RoundedCornerShape(28.dp))
+        AeroLinkPowerButton(
+            connected = isVerifiedRunning,
+            running = isRunning,
+            starting = isStarting,
+            onClick = if (isRunning) disconnectAction else connectAction
         )
 
         if (!isRunning && !isStarting) {
@@ -170,15 +171,6 @@ fun ConnectionTab(settingsStore: SettingsStore) {
             AeroLinkFeature(Icons.Default.BatteryStd, R.string.background_work, R.string.aero_background_caption)
         }
 
-        Button(
-            onClick = if (isRunning || isStarting) disconnectAction else connectAction,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(if (isRunning || isStarting) R.string.aero_stop else R.string.aero_start))
-        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -288,6 +280,56 @@ fun ConnectionTab(settingsStore: SettingsStore) {
                     }
             }
         }
+    }
+}
+
+@Composable
+private fun AeroLinkPowerButton(
+    connected: Boolean,
+    running: Boolean,
+    starting: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val enabled = running || !starting
+    val label = stringResource(
+        when {
+            running -> R.string.aero_disconnect
+            starting -> R.string.status_connecting
+            else -> R.string.aero_connect
+        }
+    )
+    val glow by animateColorAsState(
+        targetValue = colors.primary.copy(alpha = if (connected) 0.30f else 0f),
+        label = "airplane_connection_glow"
+    )
+
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(154.dp)
+                .background(Brush.radialGradient(listOf(glow, glow, Color.Transparent))),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.proxy_launcher),
+                contentDescription = null,
+                modifier = Modifier.size(124.dp).clip(RoundedCornerShape(28.dp))
+            )
+        }
+        Text(
+            text = label,
+            color = if (enabled) colors.primary else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.titleSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
     }
 }
 

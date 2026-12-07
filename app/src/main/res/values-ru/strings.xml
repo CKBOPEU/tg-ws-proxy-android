@@ -164,8 +164,8 @@
     <string name="aero_cf">Режим Cloudflare</string>
     <string name="aero_cf_caption">Запасной маршрут</string>
     <string name="aero_background_caption">Поддержание подключения</string>
-    <string name="aero_start">Запустить прокси</string>
-    <string name="aero_stop">Остановить прокси</string>
+    <string name="aero_connect">Подключиться</string>
+    <string name="aero_disconnect">Отключиться</string>
     <string name="aero_run_mode">Режим работы</string>
     <string name="aero_extra">Дополнительно</string>
     <string name="aero_update_settings">Параметры обновлений</string>

@@ -164,8 +164,8 @@
     <string name="aero_cf">Cloudflare mode</string>
     <string name="aero_cf_caption">Fallback route</string>
     <string name="aero_background_caption">Keep the proxy running</string>
-    <string name="aero_start">Start proxy</string>
-    <string name="aero_stop">Stop proxy</string>
+    <string name="aero_connect">Connect</string>
+    <string name="aero_disconnect">Disconnect</string>
     <string name="aero_run_mode">Operating mode</string>
     <string name="aero_extra">More</string>
     <string name="aero_update_settings">Update options</string>

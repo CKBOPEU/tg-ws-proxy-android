@@ -19,6 +19,7 @@ interface ProxyLibrary : Library {
     fun SetCellularNetwork(v: Int)
     fun GetBadHandshakes(): Long
     fun GetGoodConnections(): Long
+    fun GetEstablishedRoutes(): Long
     fun SetPoolSize(size: Int)
     fun SetBufferSizeKb(kb: Int)
     fun SetCfProxyCacheDir(cacheDir: String)
@@ -61,6 +62,8 @@ object NativeProxy {
     fun badHandshakes(): Long = ProxyLibrary.INSTANCE.GetBadHandshakes()
 
     fun goodConnections(): Long = ProxyLibrary.INSTANCE.GetGoodConnections()
+
+    fun establishedRoutes(): Long = ProxyLibrary.INSTANCE.GetEstablishedRoutes()
 
     fun setPoolSize(size: Int) {
         ProxyLibrary.INSTANCE.SetPoolSize(size)

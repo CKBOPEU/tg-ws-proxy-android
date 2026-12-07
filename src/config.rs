@@ -388,6 +388,38 @@ pub struct Stats {
 
 pub static STATS: Lazy<Stats> = Lazy::new(Stats::default);
 
+// Live bridge count, not a cumulative stat: do not zero it while old guards may still drop.
+pub(crate) static ESTABLISHED_ROUTES: AtomicI64 = AtomicI64::new(0);
+
+pub(crate) struct EstablishedRouteGuard<'a>(&'a AtomicI64);
+
+impl<'a> EstablishedRouteGuard<'a> {
+    pub(crate) fn new(count: &'a AtomicI64) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for EstablishedRouteGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn established_route_count_tracks_live_bridges() {
+    let count = AtomicI64::new(0);
+    let first = EstablishedRouteGuard::new(&count);
+    {
+        let _second = EstablishedRouteGuard::new(&count);
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+    }
+    assert_eq!(count.load(Ordering::Relaxed), 1);
+    drop(first);
+    assert_eq!(count.load(Ordering::Relaxed), 0);
+}
+
 impl Stats {
     pub fn summary(&self) -> String {
         let ph = self.pool_hits.load(Ordering::Relaxed);

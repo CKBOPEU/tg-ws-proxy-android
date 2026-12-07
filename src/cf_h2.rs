@@ -1493,6 +1493,7 @@ pub async fn bridge_h2<R, W>(
     R: AsyncReadExt + Unpin + Send + 'static,
     W: AsyncWriteExt + Unpin + Send + 'static,
 {
+    let _route = EstablishedRouteGuard::new(&ESTABLISHED_ROUTES);
     STATS.connections_h2.fetch_add(1, Ordering::Relaxed);
     let recover = tokio::spawn(ch.clone().recover());
 

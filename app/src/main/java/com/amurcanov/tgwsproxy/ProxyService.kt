@@ -461,9 +461,8 @@ class ProxyService : Service() {
             hint.sample(
                 android.os.SystemClock.elapsedRealtime(),
                 NativeProxy.badHandshakes(),
-                NativeProxy.goodConnections(),
                 NativeProxy.trafficBytes(),
-                NativeProxy.activeConnections()
+                NativeProxy.establishedRoutes().coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
             )
         } catch (_: Throwable) {
             return

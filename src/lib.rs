@@ -291,6 +291,12 @@ pub extern "C" fn GetGoodConnections() -> i64 {
         + STATS.connections_tcp_fallback.load(Ordering::Relaxed)
 }
 
+/// Число сессий с уже поднятым маршрутом, без локальных подключений на стадии рукопожатия.
+#[unsafe(no_mangle)]
+pub extern "C" fn GetEstablishedRoutes() -> i64 {
+    ESTABLISHED_ROUTES.load(Ordering::Relaxed)
+}
+
 /// Число активных клиентских соединений.
 #[unsafe(no_mangle)]
 pub extern "C" fn GetActiveConnections() -> c_int {

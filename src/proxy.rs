@@ -1116,6 +1116,7 @@ pub async fn bridge_ws<R, W>(
     R: AsyncReadExt + Unpin + Send + 'static,
     W: AsyncWriteExt + Unpin + Send + 'static,
 {
+    let _route = EstablishedRouteGuard::new(&ESTABLISHED_ROUTES);
     let dc_tag = format!("DC{}{}", dc, if is_media { "m" } else { "" });
     let ws = Arc::new(ws);
     let last_activity = Arc::new(Mutex::new(std::time::Instant::now()));
@@ -1365,6 +1366,7 @@ pub async fn bridge_tcp<CR, CW>(
     CR: AsyncReadExt + Unpin + Send + 'static,
     CW: AsyncWriteExt + Unpin + Send + 'static,
 {
+    let _route = EstablishedRouteGuard::new(&ESTABLISHED_ROUTES);
     let (mut r_read, mut r_write) = remote.split();
 
     let clt_dec = Arc::new(Mutex::new(clt_dec));

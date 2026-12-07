@@ -146,8 +146,8 @@
     <string name="background_work">Работа в фоне</string>
     <string name="background_work_allowed">Разрешено: система не выгрузит прокси ради экономии батареи. Нажмите, чтобы открыть настройки батареи приложения.</string>
     <string name="background_work_restricted">Ограничено: телефон может выгрузить прокси через несколько часов. Нажмите и разрешите работу в фоне — это касается только этого приложения.</string>
-    <string name="stale_secret_title">Telegram использует старый ключ прокси</string>
-    <string name="stale_secret_text">Telegram подключается с ключом от старой записи прокси. В Telegram откройте Настройки → Данные и память → Прокси, удалите все записи 127.0.0.1 и нажмите «Применить в Telegram» в этом приложении.</string>
+    <string name="connection_hint_title">Не удалось подключиться к прокси</string>
+    <string name="connection_hint_text">Несколько попыток локального подключения не удались. Если Telegram не подключается, откройте AeroLink и снова нажмите «Применить в Telegram».</string>
     <string name="maintainer">Разработчик исходного форка</string>
     <string name="maintainer_subtitle">Alexingin · исходный форк для Android</string>
     <string name="help_background_title">Работа в фоне</string>

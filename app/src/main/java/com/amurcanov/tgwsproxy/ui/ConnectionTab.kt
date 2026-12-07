@@ -48,6 +48,7 @@ import com.amurcanov.tgwsproxy.ProxyController
 import com.amurcanov.tgwsproxy.ProxyService
 import com.amurcanov.tgwsproxy.SettingsStore
 import com.amurcanov.tgwsproxy.R
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -96,8 +97,12 @@ fun ConnectionTab(settingsStore: SettingsStore) {
         else -> stringResource(R.string.status_disconnected)
     }
 
-    LaunchedEffect(isRunning, isVerifiedRunning) {
-        if (isVerifiedRunning || !isRunning) {
+    LaunchedEffect(isStarting, isRunning, isVerifiedRunning) {
+        if (isVerifiedRunning) {
+            isStarting = false
+        } else if (isStarting && !isRunning) {
+            // A failed service start can leave isRunning unchanged (false).
+            delay(5_000)
             isStarting = false
         }
     }

@@ -8,15 +8,13 @@ plugins {
 android {
     namespace = "com.amurcanov.tgwsproxy"
     compileSdk = 35
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        // Свой applicationId: с чужим именем пакета, но другой подписью Play Защита
-        // считает APK подменённым и блокирует. Пространство имён кода (namespace) прежнее.
         applicationId = "io.github.ckbopeu.tgwsproxy"
         targetSdk = 35
-        versionCode = 135
-        // Для тестовых сборок CI добавляет суффикс: -PversionSuffix=-dev.42
-        versionName = "1.3.3" + (project.findProperty("versionSuffix")?.toString() ?: "")
+        versionCode = 144
+        versionName = "1.3.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -107,8 +105,8 @@ android {
                 println("Release signing: ${releaseKeyFile.name}")
                 signingConfigs.getByName("release")
             } else {
-                println("WARNING: release keystore not found, signing release with the test key")
-                signingConfigs.getByName("debug")
+                println("Local release candidate is unsigned; production key required")
+                null
             }
         }
         // «Лаборатория соединений»: отдельный пакет .lab, ставится рядом с

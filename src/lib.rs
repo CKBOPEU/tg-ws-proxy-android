@@ -4,6 +4,7 @@ pub mod cfproxy;
 pub mod config;
 pub mod crypto;
 pub mod faketls;
+#[cfg(test)]
 pub mod lab;
 pub mod proxy;
 pub mod ws;
@@ -12,7 +13,7 @@ pub mod balancer;
 use config::*;
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
-use proxy::{parse_cidr_pool, run_proxy, ProxyPools};
+use proxy::{run_proxy, ProxyPools};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -99,9 +100,9 @@ fn cstr_to_string(p: *const c_char) -> String {
 /// Указатели должны быть валидными C-строками (или null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn StartProxy(
-    c_host: *const c_char,
+    _c_host: *const c_char,
     port: c_int,
-    c_dc_ips: *const c_char,
+    _c_dc_ips: *const c_char,
     c_secret: *const c_char,
     verbose: c_int,
 ) -> c_int {
@@ -112,9 +113,8 @@ pub unsafe extern "C" fn StartProxy(
         return -1;
     }
 
-    let host = cstr_to_string(c_host);
+    let host = "127.0.0.1".to_owned();
     let go_port = port as u16;
-    let dc_ips_str = cstr_to_string(c_dc_ips);
     let secret_str = cstr_to_string(c_secret);
     let is_verbose = verbose != 0;
 
@@ -128,9 +128,10 @@ pub unsafe extern "C" fn StartProxy(
         }
     }
 
-    cfproxy::init_cfproxy_domains();
-
-    let dc_opt_map: HashMap<i32, String> = parse_cidr_pool(&dc_ips_str);
+    let dc_opt_map: HashMap<i32, String> = [1, 2, 3, 4, 5, 203]
+        .into_iter()
+        .map(|dc| (dc, proxy::ws_domains(dc, false).remove(0)))
+        .collect();
 
     let rt = runtime();
     let cancel_tasks = CancellationToken::new();
@@ -251,9 +252,7 @@ pub extern "C" fn ResetNetworkState() -> c_int {
 
 /// Медиа через Cloudflare по HTTP/2 (экспериментально, по умолчанию выключено).
 #[unsafe(no_mangle)]
-pub extern "C" fn SetCfH2Media(v: c_int) {
-    cf_h2::CF_H2_MEDIA.store(v != 0, Ordering::Relaxed);
-}
+pub extern "C" fn SetCfH2Media(_v: c_int) {}
 
 /// Android сообщает тип сети: 1 — мобильный интернет, 0 — Wi-Fi/другое.
 #[unsafe(no_mangle)]
@@ -289,6 +288,12 @@ pub extern "C" fn GetGoodConnections() -> i64 {
     STATS.connections_ws.load(Ordering::Relaxed)
         + STATS.connections_cfproxy.load(Ordering::Relaxed)
         + STATS.connections_tcp_fallback.load(Ordering::Relaxed)
+}
+
+/// Число сессий с уже поднятым маршрутом, без локальных подключений на стадии рукопожатия.
+#[unsafe(no_mangle)]
+pub extern "C" fn GetEstablishedRoutes() -> i64 {
+    ESTABLISHED_ROUTES.load(Ordering::Relaxed)
 }
 
 /// Число активных клиентских соединений.
@@ -337,58 +342,41 @@ pub unsafe extern "C" fn SetCfProxyCacheDir(c_cache_dir: *const c_char) {
 /// `c_user_domain` — валидная C-строка или null (можно списком через , ; пробел).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SetCfProxyConfig(
-    enabled: c_int,
+    _enabled: c_int,
     _priority: c_int,
-    c_user_domain: *const c_char,
-) {
-    CFPROXY_ENABLED.store(enabled != 0, Ordering::Relaxed);
-    let user_domain = cstr_to_string(c_user_domain);
-    // Поддержка нескольких доменов как --cfproxy-domain (repeatable).
-    let list = coerce_domain_list_str(&user_domain);
-    let mut cfg = CFPROXY.write();
-    cfg.user_domain = user_domain.trim().to_string();
-    if !list.is_empty() {
-        cfg.domains = list.clone();
-        cfg.active = list[0].clone();
-        crate::balancer::BALANCER
-            .write()
-            .update_domains_list(&cfg.domains);
-    }
+    _c_user_domain: *const c_char,
+) {}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn SetRelayNetworkKind(kind: c_int) {
+    ws::set_network_kind(u8::try_from(kind).unwrap_or(0));
+}
+
+/// # Safety
+/// `c_token` is a NUL-terminated UTF-8 string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SetRelayToken(c_token: *const c_char) {
+    ws::set_relay_token(&cstr_to_string(c_token));
 }
 
 /// # Safety
 /// `c_domains` — валидная C-строка или null (--cfproxy-worker-domain, repeatable).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetCfWorkerDomains(c_domains: *const c_char) {
-    let raw = cstr_to_string(c_domains);
-    *CF_WORKER_DOMAINS.write() = coerce_domain_list_str(&raw);
-}
+pub unsafe extern "C" fn SetCfWorkerDomains(_c_domains: *const c_char) {}
 
 /// # Safety
 /// `c_domain` — валидная C-строка или null (--fake-tls-domain, ee-secret).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn SetFakeTlsDomain(c_domain: *const c_char) {
-    let d = cstr_to_string(c_domain);
-    *FAKE_TLS_DOMAIN.write() = d.trim().to_string();
-}
+pub unsafe extern "C" fn SetFakeTlsDomain(_c_domain: *const c_char) {}
 
 #[unsafe(no_mangle)]
-pub extern "C" fn SetDisableSecure(v: c_int) {
-    // --no-secure: порт 80 для CF proxy/worker.
-    DISABLE_SECURE.store(v != 0, Ordering::Relaxed);
-}
+pub extern "C" fn SetDisableSecure(_v: c_int) {}
 
 #[unsafe(no_mangle)]
-pub extern "C" fn SetForceTestDc(v: c_int) {
-    // --force-test-dc: весь трафик на тестовые DC.
-    FORCE_TEST_DC.store(v != 0, Ordering::Relaxed);
-}
+pub extern "C" fn SetForceTestDc(_v: c_int) {}
 
 #[unsafe(no_mangle)]
-pub extern "C" fn SetProxyProtocol(v: c_int) {
-    // --proxy-protocol: принимать PROXY protocol v1.
-    PROXY_PROTOCOL.store(v != 0, Ordering::Relaxed);
-}
+pub extern "C" fn SetProxyProtocol(_v: c_int) {}
 
 /// # Safety
 /// `c_secret` — валидная C-строка или null.

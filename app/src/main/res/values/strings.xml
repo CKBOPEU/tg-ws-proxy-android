@@ -1,5 +1,8 @@
 <resources>
-    <string name="app_name">Telegram WS Proxy</string>
+    <string name="app_name">AeroLink</string>
+    <string name="direct_test_policy">Access is issued automatically when you first connect.</string>
+    <string name="beta_access_limited">The server has reached the limit for new activations. Try again later.</string>
+    <string name="beta_access_unavailable">Could not activate access to the server. Check your connection and try again.</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_connected">Connected</string>
     <string name="status_disconnected">Disconnected</string>
@@ -32,7 +35,7 @@
     <string name="event_log">Event log</string>
     <string name="clear">Clear</string>
     <string name="null_logs_disabled">NULL - logs disabled</string>
-    <string name="info">Info</string>
+    <string name="info">About</string>
     <string name="update_checking">Checking GitHub releases...</string>
     <string name="update_available_on_github">Version %1$s is available on GitHub</string>
     <string name="update_latest_version">Latest version: %1$s</string>
@@ -43,8 +46,9 @@
     <string name="links_count">%1$d links</string>
     <string name="raise_issue">Raise an issue</string>
     <string name="open_github_issue">Open a GitHub issue</string>
-    <string name="build_report">Build report</string>
-    <string name="report_subtitle">Android, ABI, settings, errors</string>
+    <string name="build_report">Copy diagnostics</string>
+    <string name="report_subtitle">DNS, TCP, TLS and WebSocket timings</string>
+    <string name="direct_diag_empty">No route data yet. Start the proxy, wait, then copy again.</string>
     <string name="report_copied">Report generated and copied</string>
     <string name="help">Help</string>
     <string name="help_subtitle">Briefly about Cloudflare, WS pool, background work, HTTP/2 and slow start</string>
@@ -79,7 +83,7 @@
     <string name="support_title">If the app really helps you, you can support the project.</string>
     <string name="support_subtitle">Inside are donation options for the Android version author and for the original idea author.</string>
     <string name="open_donation_options">Open donation options</string>
-    <string name="report_mode_direct">Direct</string>
+    <string name="report_mode_direct">Cloudflare Pilot</string>
     <string name="report_cf_domain">CF domain: %1$s</string>
     <string name="none_lower">none</string>
     <string name="report_app_version">App version: %1$s</string>
@@ -146,12 +150,28 @@
     <string name="background_work">Background work</string>
     <string name="background_work_allowed">Allowed: the system will not unload the proxy to save battery. Tap to open the app battery settings.</string>
     <string name="background_work_restricted">Restricted: the phone may unload the proxy after a few hours. Tap and allow background work — this applies only to this app.</string>
-    <string name="stale_secret_title">Telegram is using an old proxy key</string>
-    <string name="stale_secret_text">Telegram keeps connecting with a key from an old proxy entry. In Telegram open Settings → Data and Storage → Proxy, delete all 127.0.0.1 entries, then tap “Apply in Telegram” in this app.</string>
-    <string name="maintainer">Developer</string>
-    <string name="maintainer_subtitle">Alexingin — current maintainer</string>
+    <string name="connection_hint_title">Could not connect to the proxy</string>
+    <string name="connection_hint_text">Several local connection attempts failed. If Telegram is offline, open AeroLink and tap “Apply in Telegram” again.</string>
+    <string name="maintainer">Upstream maintainer</string>
+    <string name="maintainer_subtitle">Alexingin · upstream Android fork</string>
     <string name="help_background_title">Background work</string>
     <string name="help_background_text">The proxy runs as a service with a notification. “Keep the phone awake” holds the CPU only while Telegram is transferring something. If the firmware still unloads the proxy (OnePlus, Xiaomi, Huawei and others do this), it comes back on its own: when you open the quick settings or the app, and via a system alarm every 15 minutes. To reduce unloads, allow background work in the “Background work” row in settings — this applies only to the proxy. The reason for the last stop is shown in the logs in the line starting with «Прошлый процесс завершён».</string>
     <string name="help_h2_title">Media via Cloudflare HTTP/2</string>
     <string name="help_h2_text">An experimental route from the original TgWsProxy: if the direct route does not work, photos, videos and files go through Cloudflare as HTTP/2 requests over one shared connection. It needs access to Cloudflare on port 443, so this route is not used on mobile data. If HTTP/2 is unavailable, the proxy falls back to the usual route by itself.</string>
+    <string name="upstream_credits">Upstream authors and license</string>
+    <string name="open_source_license">Open-source license</string>
+    <string name="open_source_license_detail">GNU GPL v3</string>
+    <string name="nav_about_display">About</string>
+    <string name="aero_subtitle">Proxy for Telegram</string>
+    <string name="aero_direct">Cloudflare Pilot</string>
+    <string name="aero_direct_caption">Connect directly</string>
+    <string name="aero_cf">Cloudflare mode</string>
+    <string name="aero_cf_caption">Fallback route</string>
+    <string name="aero_background_caption">Keep the proxy running</string>
+    <string name="aero_connect">Connect</string>
+    <string name="aero_disconnect">Disconnect</string>
+    <string name="aero_run_mode">Operating mode</string>
+    <string name="aero_extra">More</string>
+    <string name="aero_update_settings">Update options</string>
+    <string name="aero_version">Version %1$s</string>
 </resources>

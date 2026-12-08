@@ -51,28 +51,13 @@ private fun generateRandomSecret(): String {
 }
 
 fun openTelegram(context: Context, url: String) {
-    // Сначала tg:// — открывает Telegram напрямую. Ссылка https://t.me на
-    // многих телефонах (Samsung) уходит в браузер, а t.me в РФ не открывается.
     val tgUrl = toTgProxyUrl(url)
-    if (tgUrl != url) {
-        try {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(tgUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-            return
-        } catch (_: ActivityNotFoundException) {
-        }
-    }
     try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(tgUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(
-            context,
-            com.amurcanov.tgwsproxy.R.string.telegram_not_found,
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(context, context.getString(com.amurcanov.tgwsproxy.R.string.telegram_not_found), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -213,7 +198,7 @@ fun SettingsTab(settingsStore: SettingsStore) {
         ) {
             Text(
                 text = stringResource(com.amurcanov.tgwsproxy.R.string.settings),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -251,11 +236,9 @@ fun SettingsTab(settingsStore: SettingsStore) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         androidx.compose.foundation.text.BasicTextField(
-                            value = bindIpText,
-                            onValueChange = { newValue ->
-                                bindIpText = newValue.filter { it.isDigit() || it == '.' }
-                                scheduleSave()
-                            },
+                            value = "127.0.0.1",
+                            readOnly = true,
+                            onValueChange = {},
                             modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Medium,
@@ -291,32 +274,14 @@ fun SettingsTab(settingsStore: SettingsStore) {
                         )
                     }
                 }
-                OutlinedButton(
-                    onClick = { showIpSetupDialog = true },
-                    enabled = !cfEnabled && !isRunning,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (cfEnabled || isRunning) 0.2f else 0.5f))
-                ) {
-                    Icon(Icons.Default.Settings, null, Modifier.size(20.dp))
-                    if (cfEnabled) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(com.amurcanov.tgwsproxy.R.string.auto_cf_enabled), fontWeight = FontWeight.SemiBold)
-                    } else {
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(com.amurcanov.tgwsproxy.R.string.configure_dc_addresses), fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                Text(
+                    stringResource(com.amurcanov.tgwsproxy.R.string.direct_test_policy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -399,42 +364,14 @@ fun SettingsTab(settingsStore: SettingsStore) {
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Cloud, null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        "CloudFlare CDN",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Switch(
-                    checked = cfEnabled,
-                    onCheckedChange = {
-                        cfEnabled = it
-                        isDcAuto = it
-                        scheduleSave()
-                    },
-                    enabled = !isRunning
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
+        Spacer(Modifier.height(12.dp))
+        AppSectionCard {
+            Text(
+                stringResource(com.amurcanov.tgwsproxy.R.string.aero_run_mode),
+                style = MaterialTheme.typography.titleMedium
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -500,45 +437,6 @@ fun SettingsTab(settingsStore: SettingsStore) {
                     checked = keepAwake,
                     onCheckedChange = { enabled ->
                         scope.launch { settingsStore.saveKeepAwake(enabled) }
-                    }
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Cloud, null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            stringResource(com.amurcanov.tgwsproxy.R.string.cf_h2_media),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            stringResource(com.amurcanov.tgwsproxy.R.string.cf_h2_media_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = cfH2Media,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsStore.saveCfH2Media(enabled) }
                     }
                 )
             }

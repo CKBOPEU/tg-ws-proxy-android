@@ -15,6 +15,11 @@ private const val UPDATE_LOG_TAG = "TgWsProxy"
 // Репозиторий, из которого приложение берёт обновления и на который ведут ссылки в UI.
 const val PROJECT_REPO = "CKBOPEU/tg-ws-proxy-android"
 const val PROJECT_REPO_URL = "https://github.com/$PROJECT_REPO"
+private const val RELEASE_MANIFEST_URL = "$PROJECT_REPO_URL/releases/latest/download/update.json"
+private const val MANIFEST_MAX_BYTES = 8192
+private const val MAX_APK_BYTES = 128L * 1024 * 1024
+private val STABLE_RELEASE_TAG = Regex("""v[0-9]+(?:\.[0-9]+){2}""")
+private val APK_SHA256 = Regex("[0-9a-f]{64}")
 private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/$PROJECT_REPO/releases?per_page=30"
 private const val GITHUB_API_RATE_LIMIT_FALLBACK_MS = 30L * 60L * 1000L
 private val VERSION_NUMBER_REGEX = Regex("\\d+(?:\\.\\d+)*")
@@ -52,16 +57,18 @@ data class AppReleaseInfo(
 const val UPDATE_DIALOG_ACTION_POSTPONED = "postponed"
 const val UPDATE_DIALOG_ACTION_UPDATE = "update"
 
-// A successful empty result means that the fork has no installable release yet.
 suspend fun fetchLatestReleaseInfo(): Result<AppReleaseInfo?> = withContext(Dispatchers.IO) {
     runCatching {
+        // Stable releases publish a small descriptor alongside the signed APK.
+        // Fall back to the API while migrating and when a manifest is unavailable.
+        fetchReleaseManifest()?.let { return@runCatching it }
         val releases = JSONArray(requireNotNull(fetchGitHubApi(GITHUB_RELEASES_URL)))
         var best: AppReleaseInfo? = null
         for (i in 0 until releases.length()) {
             val release = releases.getJSONObject(i)
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
             val tag = release.optString("tag_name")
-            if (!Regex("""v[0-9]+(?:\.[0-9]+){2}""").matches(tag)) continue
+            if (!STABLE_RELEASE_TAG.matches(tag)) continue
             val assetName = "tg-ws-proxy-${tag.drop(1)}-universal.apk"
             val url = "$PROJECT_REPO_URL/releases/download/$tag/$assetName"
             val assets = release.optJSONArray("assets") ?: continue
@@ -70,7 +77,7 @@ suspend fun fetchLatestReleaseInfo(): Result<AppReleaseInfo?> = withContext(Disp
                 if (asset.optString("name") != assetName || asset.optString("browser_download_url") != url) continue
                 val digest = asset.optString("digest")
                 val size = asset.optLong("size")
-                if (!Regex("sha256:[0-9a-f]{64}").matches(digest) || size !in 1L..128L*1024*1024) continue
+                if (!digest.startsWith("sha256:") || !APK_SHA256.matches(digest.removePrefix("sha256:")) || size !in 1L..MAX_APK_BYTES) continue
                 if (best == null || isNewerVersion(best.versionTag, tag)) {
                     best = AppReleaseInfo(tag, url, digest.removePrefix("sha256:"), size)
                 }
@@ -78,6 +85,32 @@ suspend fun fetchLatestReleaseInfo(): Result<AppReleaseInfo?> = withContext(Disp
         }
         best
     }
+}
+
+private fun fetchReleaseManifest(): AppReleaseInfo? {
+    val body = fetchHttpText(
+        url = RELEASE_MANIFEST_URL, sourceLabel = "Release manifest",
+        accept = "application/json", maxBytes = MANIFEST_MAX_BYTES
+    ) ?: return null
+    val info = runCatching {
+        val json = JSONObject(body)
+        val schema = json.opt("schema")
+        val tag = json.opt("tag") as? String ?: return@runCatching null
+        val digest = json.opt("sha256") as? String ?: return@runCatching null
+        val size = when (val value = json.opt("size")) {
+            is Int -> value.toLong()
+            is Long -> value
+            else -> return@runCatching null
+        }
+        if (schema != 1 || !STABLE_RELEASE_TAG.matches(tag) ||
+            !APK_SHA256.matches(digest) || size !in 1L..MAX_APK_BYTES) return@runCatching null
+
+        // Never accept a download URL supplied by the descriptor.
+        val apkName = "tg-ws-proxy-${tag.drop(1)}-universal.apk"
+        AppReleaseInfo(tag, "$PROJECT_REPO_URL/releases/download/$tag/$apkName", digest, size)
+    }.getOrNull()
+    if (info == null) Log.w(UPDATE_LOG_TAG, "[WARN] Update check: invalid release manifest")
+    return info
 }
 
 fun isNewerVersion(local: String, remote: String): Boolean {
@@ -116,7 +149,8 @@ private fun fetchHttpText(
     url: String,
     sourceLabel: String,
     accept: String,
-    isGitHubApi: Boolean = false
+    isGitHubApi: Boolean = false,
+    maxBytes: Int = 2 * 1024 * 1024
 ): String? {
     var conn: HttpURLConnection? = null
     return try {
@@ -132,8 +166,20 @@ private fun fetchHttpText(
         conn.readTimeout = 8_000
 
         val responseCode = conn.responseCode
+        check(conn.url.protocol == "https") { "Non-HTTPS update response" }
         val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val response = stream?.use { input ->
+            val limit = if (responseCode in 200..299) maxBytes else 8192
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                check(out.size() + count <= limit) { "Update response too large" }
+                out.write(buffer, 0, count)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }.orEmpty()
 
         if (responseCode in 200..299) {
             if (isGitHubApi) {
@@ -146,7 +192,7 @@ private fun fetchHttpText(
             }
             Log.w(
                 UPDATE_LOG_TAG,
-                "[WARN] Update check: $sourceLabel returned $responseCode ${response.take(300)}"
+                "[WARN] Update check: $sourceLabel returned HTTP $responseCode"
             )
             null
         }

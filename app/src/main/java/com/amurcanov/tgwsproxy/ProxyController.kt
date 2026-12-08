@@ -57,6 +57,18 @@ object ProxyController {
             }
         }.joinToString(",")
 
+        if (RelayCredential.read(context).isEmpty()) {
+            if (!showInvalidPortToast) return false
+            val result = RelayCredential.provision(context)
+            if (result != RelayCredential.Result.READY) {
+                val message = if (result == RelayCredential.Result.LIMITED) {
+                    R.string.beta_access_limited
+                } else R.string.beta_access_unavailable
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                return false
+            }
+        }
+
         ContextCompat.startForegroundService(
             context,
             Intent(context, ProxyService::class.java).apply {

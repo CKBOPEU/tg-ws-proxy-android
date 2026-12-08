@@ -15,10 +15,13 @@ interface ProxyLibrary : Library {
     fun GetClientIdleSeconds(): Int
     fun GetActiveConnections(): Int
     fun GetTrafficBytes(): Long
+    fun SetRelayNetworkKind(kind: Int)
+    fun SetRelayToken(token: String)
     fun SetCfH2Media(v: Int)
     fun SetCellularNetwork(v: Int)
     fun GetBadHandshakes(): Long
     fun GetGoodConnections(): Long
+    fun GetEstablishedRoutes(): Long
     fun SetPoolSize(size: Int)
     fun SetBufferSizeKb(kb: Int)
     fun SetCfProxyCacheDir(cacheDir: String)
@@ -54,6 +57,10 @@ object NativeProxy {
 
     fun trafficBytes(): Long = ProxyLibrary.INSTANCE.GetTrafficBytes()
 
+    fun setRelayNetworkKind(kind: Int) = ProxyLibrary.INSTANCE.SetRelayNetworkKind(kind)
+
+    fun setRelayToken(token: String) = ProxyLibrary.INSTANCE.SetRelayToken(token)
+
     fun setCfH2Media(enabled: Boolean) = ProxyLibrary.INSTANCE.SetCfH2Media(if (enabled) 1 else 0)
 
     fun setCellularNetwork(cellular: Boolean) = ProxyLibrary.INSTANCE.SetCellularNetwork(if (cellular) 1 else 0)
@@ -61,6 +68,8 @@ object NativeProxy {
     fun badHandshakes(): Long = ProxyLibrary.INSTANCE.GetBadHandshakes()
 
     fun goodConnections(): Long = ProxyLibrary.INSTANCE.GetGoodConnections()
+
+    fun establishedRoutes(): Long = ProxyLibrary.INSTANCE.GetEstablishedRoutes()
 
     fun setPoolSize(size: Int) {
         ProxyLibrary.INSTANCE.SetPoolSize(size)

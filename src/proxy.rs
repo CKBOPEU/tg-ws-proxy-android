@@ -1116,6 +1116,7 @@ pub async fn bridge_ws<R, W>(
     R: AsyncReadExt + Unpin + Send + 'static,
     W: AsyncWriteExt + Unpin + Send + 'static,
 {
+    let _route = EstablishedRouteGuard::new(&ESTABLISHED_ROUTES);
     let dc_tag = format!("DC{}{}", dc, if is_media { "m" } else { "" });
     let ws = Arc::new(ws);
     let last_activity = Arc::new(Mutex::new(std::time::Instant::now()));
@@ -1365,6 +1366,7 @@ pub async fn bridge_tcp<CR, CW>(
     CR: AsyncReadExt + Unpin + Send + 'static,
     CW: AsyncWriteExt + Unpin + Send + 'static,
 {
+    let _route = EstablishedRouteGuard::new(&ESTABLISHED_ROUTES);
     let (mut r_read, mut r_write) = remote.split();
 
     let clt_dec = Arc::new(Mutex::new(clt_dec));
@@ -1781,172 +1783,27 @@ async fn cfproxy_acquire_ws(
 // ---------------------------------------------------------------------------
 
 pub async fn do_fallback<R, W>(
-    pools: &ProxyPools,
-    conn_read: R,
-    conn_write: W,
-    relay_init: &[u8],
-    label: String,
-    dc: i32,
-    is_test: bool,
-    is_media: bool,
-    splitter: Option<MsgSplitter>,
-    clt_dec: &TrackedStream,
-    clt_enc: &TrackedStream,
-    tg_enc: &TrackedStream,
-    tg_dec: &TrackedStream,
-    cancel_token: CancellationToken,
-    proto: u32,
+    _pools: &ProxyPools,
+    _conn_read: R,
+    _conn_write: W,
+    _relay_init: &[u8],
+    _label: String,
+    _dc: i32,
+    _is_test: bool,
+    _is_media: bool,
+    _splitter: Option<MsgSplitter>,
+    _clt_dec: &TrackedStream,
+    _clt_enc: &TrackedStream,
+    _tg_enc: &TrackedStream,
+    _tg_dec: &TrackedStream,
+    _cancel_token: CancellationToken,
+    _proto: u32,
 ) -> bool
 where
     R: AsyncReadExt + Unpin + Send + 'static,
     W: AsyncWriteExt + Unpin + Send + 'static,
 {
-    let m_tag = if is_media { " media" } else { "" };
-    let fallback_dst = resolve_fallback_target(dc, is_media, is_test);
-    let use_cf = CFPROXY_ENABLED.load(Ordering::Relaxed) && !is_test;
-    let worker_domains = CF_WORKER_DOMAINS.read().clone();
-    let ws_path = ws_path_for(is_test);
-    // Как в оригинале: TCP fallback всегда на 443 (раньше при --no-secure
-    // уходил на 80, а DC Telegram там отвечают не везде).
-    let secure_port = 443;
-    let use_worker = !worker_domains.is_empty() && !fallback_dst.is_empty() && !is_test;
-
-    // Шаг 1: worker-ws (без halves) — порт _cfproxy_worker_fallback.
-    if use_worker {
-        let pooled = pools
-            .cf_worker
-            .get(dc, fallback_dst.clone(), worker_domains.clone())
-            .await;
-        let worker_ws = if let Some((ws, worker_domain)) = pooled {
-            linfo!(
-                "[{}] DC{}{} -> CF worker pool hit via {} for {}",
-                label, dc, m_tag, worker_domain, fallback_dst
-            );
-            Some(ws)
-        } else {
-            // Оригинал 1.12.0: один общий connect_one с переключением TLS/HTTP
-            // и паузой для упавших воркеров (report_failure).
-            linfo!(
-                "[{}] DC{}{} -> trying CF worker for {}",
-                label, dc, m_tag, fallback_dst
-            );
-            match pools
-                .cf_worker
-                .connect_one(worker_domains.clone(), fallback_dst.clone(), dc, 10.0)
-                .await
-            {
-                Some((ws, worker_domain)) => {
-                    linfo!(
-                        "[{}] DC{}{} -> CF worker {} for {}",
-                        label, dc, m_tag, worker_domain, fallback_dst
-                    );
-                    Some(ws)
-                }
-                None => None,
-            }
-        };
-        if let Some(ws) = worker_ws {
-            STATS.connections_cfproxy.fetch_add(1, Ordering::Relaxed);
-            if ws.send(relay_init).await.is_ok() {
-                bridge_ws(
-                    conn_read,
-                    conn_write,
-                    ws,
-                    label,
-                    dc,
-                    is_media,
-                    None, // оригинал: splitter=None для worker
-                    clt_dec.clone_state(),
-                    clt_enc.clone_state(),
-                    tg_enc.clone_state(),
-                    tg_dec.clone_state(),
-                cancel_token,
-                )
-                .await;
-                return true;
-            }
-            ws.close().await;
-            // send failed — падаем сквозь к CF/TCP на тех же halves.
-        }
-    }
-
-    // Шаг 2a: медиа через CF по HTTP/2 (оригинал: cf_h2, 48954ff).
-    // Если H2 не поднялся — halves не тронуты, идём в обычный CF WS.
-    // Оригинал 1.12.0: H2 работает поверх TLS, поэтому только когда TLS
-    // к Cloudflare сейчас проходит не хуже обычного HTTP.
-    if use_cf && is_media && crate::cf_h2::h2_enabled() && crate::cf_tls::prefers_tls() {
-        if let Some(ch) = crate::cf_h2::CF_H2_POOL.open(dc, &label).await {
-            STATS.connections_cfproxy.fetch_add(1, Ordering::Relaxed);
-            crate::cf_h2::bridge_h2(
-                conn_read,
-                conn_write,
-                ch,
-                clt_dec.clone_state(),
-                clt_enc.clone_state(),
-                proto,
-                cancel_token,
-            )
-            .await;
-            return true;
-        }
-    }
-
-    // Шаг 2: cf-ws (без halves).
-    if use_cf {
-        if let Some((ws, _chosen_domain)) =
-            cfproxy_acquire_ws(dc, is_media, ws_path, &cancel_token).await
-        {
-            STATS.connections_cfproxy.fetch_add(1, Ordering::Relaxed);
-            linfo!(" DC{}{} подключен через CF", dc, m_tag);
-
-            if ws.send(relay_init).await.is_ok() {
-                bridge_ws(
-                    conn_read,
-                    conn_write,
-                    ws,
-                    label,
-                    dc,
-                    is_media,
-                    splitter,
-                    clt_dec.clone_state(),
-                    clt_enc.clone_state(),
-                    tg_enc.clone_state(),
-                    tg_dec.clone_state(),
-                    cancel_token,
-                )
-                .await;
-                return true;
-            }
-            ws.close().await;
-            // CF умер сразу после хендшейка — пробуем TCP на том же conn.
-        }
-        // CF не дал ws — halves НЕ тронуты, идём в TCP fallback ниже.
-    }
-
-    // Шаг 3: tcp.
-    if !fallback_dst.is_empty() {
-        linfo!(
-            "[{}] DC{}{} -> TCP fallback to {}:{}",
-            label, dc, m_tag, fallback_dst, secure_port
-        );
-        return tcp_fallback(
-            conn_read,
-            conn_write,
-            &fallback_dst,
-            secure_port,
-            relay_init,
-            label,
-            (
-                clt_dec.clone_state(),
-                clt_enc.clone_state(),
-                tg_enc.clone_state(),
-                tg_dec.clone_state(),
-            ),
-            cancel_token,
-        )
-        .await;
-    }
-
+    lwarn!("[{}] DC{} direct WSS unavailable; no fallback in this test build", _label, _dc);
     false
 }
 
@@ -2681,7 +2538,6 @@ pub async fn run_proxy(
         *m = dc_opt_map.clone();
     }
 
-    start_cfproxy_refresh();
     reset_tcp_backoff();
     crate::cf_tls::reset();
     // Первые WS_POOL_IDLE_AFTER секунд после старта пул прогрет и пополняется.

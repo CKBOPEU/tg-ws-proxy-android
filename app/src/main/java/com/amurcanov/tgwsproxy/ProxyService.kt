@@ -113,11 +113,7 @@ class ProxyService : Service() {
         var isStarting: Boolean = false
             private set
 
-        // Подсказка «Telegram использует старый ключ»
         private const val HINT_NOTIFICATION_ID = 102
-        private const val BAD_HANDSHAKE_WINDOW_MS = 60_000L
-        private const val BAD_HANDSHAKE_THRESHOLD = 8
-        private const val BAD_HANDSHAKE_HINT_COOLDOWN_MS = 30L * 60 * 1000
         private val _isVerifiedRunning = MutableStateFlow(false)
         val isVerifiedRunning: StateFlow<Boolean> = _isVerifiedRunning
     }
@@ -239,6 +235,8 @@ class ProxyService : Service() {
             }
 
             try {
+                NativeProxy.setRelayNetworkKind(activeDiagnosticNetwork())
+                NativeProxy.setRelayToken(RelayCredential.read(this@ProxyService))
                 NativeProxy.setPoolSize(poolSize)
                 NativeProxy.setCfProxyCacheDir(cacheDir.absolutePath)
                 NativeProxy.setCfProxyConfig(cfEnabled, cfPriority, cfDomain)
@@ -285,6 +283,7 @@ class ProxyService : Service() {
         // Stats updater. Notification updates are throttled so the system keeps
         // a stable foreground entry instead of constantly reordering it.
         statsJob = serviceScope.launch {
+            val connectionHint = ProxyConnectionHint()
             // WakeLock refresh sub-job: re-acquire before system timeout
             launch {
                 while (isActive) {
@@ -298,7 +297,7 @@ class ProxyService : Service() {
                 delay((if (interactive) STATS_UPDATE_MS else STATS_UPDATE_SCREEN_OFF_MS).milliseconds)
                 if (_isRunning.value && !stopInProgress) {
                     updateSmartWakeLock()
-                    checkStaleSecret()
+                    checkConnectionHint(connectionHint)
                     // При выключенном экране уведомление никто не видит — не обновляем.
                     if (!interactive) continue
                     try {
@@ -345,6 +344,7 @@ class ProxyService : Service() {
 
         restartJob = serviceScope.launch {
             Log.i(TAG, "Restarting proxy from notification")
+            clearConnectionHint()
             updateNotification(getString(R.string.notification_restarting), force = true)
 
             statsJob?.cancel()
@@ -398,6 +398,7 @@ class ProxyService : Service() {
     private fun stopProxy() {
         if (stopInProgress) return
         stopInProgress = true
+        clearConnectionHint()
         stopMonitors()
         restartJob?.cancel()
         restartJob = null
@@ -457,43 +458,33 @@ class ProxyService : Service() {
         }
     }
 
-    private var badWindowStartMs = 0L
-    private var badAtWindowStart = 0L
-    private var goodAtWindowStart = 0L
-    private var lastHintAtMs = 0L
-
-    /**
-     * Поток «bad handshake» без единого удачного подключения почти всегда
-     * значит, что Telegram подключается к 127.0.0.1 со старым ключом —
-     * например, переключился на старую запись прокси. Подсказываем, что делать.
-     */
-    private fun checkStaleSecret() {
-        val bad: Long
-        val good: Long
-        try {
-            bad = NativeProxy.badHandshakes()
-            good = NativeProxy.goodConnections()
+    private fun checkConnectionHint(hint: ProxyConnectionHint) {
+        val decision = try {
+            hint.sample(
+                android.os.SystemClock.elapsedRealtime(),
+                NativeProxy.badHandshakes(),
+                NativeProxy.trafficBytes(),
+                NativeProxy.establishedRoutes().coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            )
         } catch (_: Throwable) {
             return
         }
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (badWindowStartMs == 0L || now - badWindowStartMs > BAD_HANDSHAKE_WINDOW_MS) {
-            badWindowStartMs = now
-            badAtWindowStart = bad
-            goodAtWindowStart = good
-            return
-        }
-        val badDelta = bad - badAtWindowStart
-        val goodDelta = good - goodAtWindowStart
-        if (badDelta >= BAD_HANDSHAKE_THRESHOLD && goodDelta == 0L &&
-            now - lastHintAtMs > BAD_HANDSHAKE_HINT_COOLDOWN_MS) {
-            lastHintAtMs = now
-            Log.w("TgWsProxy", "[WARN] Telegram подключается со старым ключом ($badDelta попыток за минуту)")
-            showStaleSecretHint()
+        when (decision) {
+            ProxyConnectionHint.Decision.SHOW -> {
+                Log.w(TAG, "Повторные отказы локального подключения без активных сессий")
+                showConnectionHint()
+            }
+            ProxyConnectionHint.Decision.CLEAR -> clearConnectionHint()
+            ProxyConnectionHint.Decision.KEEP -> Unit
         }
     }
 
-    private fun showStaleSecretHint() {
+    private fun clearConnectionHint() {
+        (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(HINT_NOTIFICATION_ID)
+    }
+
+    private fun showConnectionHint() {
         try {
             val openIntent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -504,18 +495,31 @@ class ProxyService : Service() {
             )
             val n = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(getString(R.string.stale_secret_title))
-                .setContentText(getString(R.string.stale_secret_text))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.stale_secret_text)))
+                .setContentTitle(getString(R.string.connection_hint_title))
+                .setContentText(getString(R.string.connection_hint_text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.connection_hint_text)))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build()
             (getSystemService(NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.notify(HINT_NOTIFICATION_ID, n)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to show stale secret hint", e)
+            Log.w(TAG, "Failed to show connection hint", e)
         }
     }
+
+    private fun diagnosticNetwork(caps: NetworkCapabilities?): Int = when {
+        caps == null -> 0
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> 3
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+        else -> 4
+    }
+
+    private fun activeDiagnosticNetwork(): Int = runCatching {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        diagnosticNetwork(cm.getNetworkCapabilities(cm.activeNetwork))
+    }.getOrDefault(0)
 
     private fun isOnCellular(): Boolean = try {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -675,7 +679,7 @@ class ProxyService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Telegram WS Proxy")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(content)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(openPendingIntent) // Tap notification → open app
@@ -694,6 +698,7 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
+        clearConnectionHint()
         stopMonitors()
         restartJob?.cancel()
         restartJob = null
@@ -772,6 +777,7 @@ class ProxyService : Service() {
                 // HTTP/2 для медиа пробуется только не на мобильном интернете.
                 val cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
                 try {
+                    if (network == currentNetwork) NativeProxy.setRelayNetworkKind(diagnosticNetwork(caps))
                     NativeProxy.setCellularNetwork(cellular)
                 } catch (_: Throwable) {
                 }
@@ -780,6 +786,7 @@ class ProxyService : Service() {
             override fun onLost(network: Network) {
                 if (network == currentNetwork) {
                     currentNetwork = null
+                    runCatching { NativeProxy.setRelayNetworkKind(0) }
                     // Сеть пропала: при появлении новой onAvailable увидит prev == null,
                     // поэтому сбрасываем здесь (сработает после антидребезга).
                     scheduleNetworkReset("network lost")

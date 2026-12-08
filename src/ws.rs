@@ -4,14 +4,14 @@ use crate::{ldebug};
 use base64::Engine;
 use byteorder::{BigEndian, ByteOrder};
 use rand::RngCore;
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
-use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, RootCertStore};
+use rustls_pki_types::ServerName;
 use std::collections::HashMap;
-use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::{IpAddr, SocketAddr};
+use futures_util::{stream::FuturesUnordered, StreamExt};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -32,78 +32,87 @@ pub const MAX_MESSAGE_LEN: u64 = 16 * 1024 * 1024;
 const MAX_FRAME_PAYLOAD: u64 = 16 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
-// TLS config: InsecureSkipVerify + session cache (как в Go)
+// Direct-test trust configuration: ordinary public roots, hostname and signature checks.
 // ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-struct NoVerify;
-
-impl ServerCertVerifier for NoVerify {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        vec![
-            SignatureScheme::RSA_PKCS1_SHA256,
-            SignatureScheme::RSA_PKCS1_SHA384,
-            SignatureScheme::RSA_PKCS1_SHA512,
-            SignatureScheme::ECDSA_NISTP256_SHA256,
-            SignatureScheme::ECDSA_NISTP384_SHA384,
-            SignatureScheme::ECDSA_NISTP521_SHA512,
-            SignatureScheme::RSA_PSS_SHA256,
-            SignatureScheme::RSA_PSS_SHA384,
-            SignatureScheme::RSA_PSS_SHA512,
-            SignatureScheme::ED25519,
-        ]
-    }
-}
 
 use once_cell::sync::Lazy;
 
-// Глобальный TLS-конфиг с session resumption cache (аналог tls.NewLRUClientSessionCache(100))
 static TLS_CONFIG: Lazy<Arc<ClientConfig>> = Lazy::new(|| {
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let mut cfg = ClientConfig::builder()
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(NoVerify))
+        .with_root_certificates(roots)
         .with_no_client_auth();
     cfg.resumption = rustls::client::Resumption::in_memory_sessions(100);
     Arc::new(cfg)
 });
 
-/// TLS-конфиг движка для сторонних проверок (лаборатория соединений).
 pub fn tls_client_config() -> Arc<ClientConfig> {
     TLS_CONFIG.clone()
 }
 
-// Отдельный контекст для fronting (check_hostname=False в оригинале).
-// На практике оба контекста NoVerify; разделение сохранено для паритета.
-static TLS_CONFIG_FRONTING: Lazy<Arc<ClientConfig>> = Lazy::new(|| TLS_CONFIG.clone());
+const RELAY_HOST: &str = "aerolink-beta.kopytovdv1999.workers.dev";
+static RELAY_TOKEN: Lazy<parking_lot::RwLock<String>> =
+    Lazy::new(|| parking_lot::RwLock::new(String::new()));
+
+fn valid_relay_token(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn set_relay_token(token: &str) {
+    let mut slot = RELAY_TOKEN.write();
+    slot.clear();
+    if valid_relay_token(token) { slot.push_str(token); }
+}
+
+fn relay_path(domain: &str) -> Option<String> {
+    if !telegram_ws_domain(domain) { return None; }
+    Some(format!("/relay/{}", domain.split('.').next()?))
+}
+
+fn telegram_ws_domain(domain: &str) -> bool {
+    let Some(name) = domain.strip_suffix(".web.telegram.org") else { return false };
+    let Some(dc) = name.strip_prefix("kws") else { return false };
+    let dc = dc.strip_suffix("-1").unwrap_or(dc);
+    matches!(dc, "1" | "2" | "3" | "4" | "5")
+}
+
+/// Snapshot of the blocks published at https://core.telegram.org/resources/cidr.txt.
+/// Never accept an override; use only a checked address from the system resolver.
+fn telegram_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            match (a, b) {
+                (91, 108) => matches!(c, 4..=23 | 56..=59),
+                (149, 154) => matches!(c, 160..=175),
+                (91, 105) => matches!(c, 192..=193),
+                (185, 76) => c == 151,
+                _ => false,
+            }
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, c, ..] = ip.segments();
+            matches!((a, b, c), (0x2001, 0x0b28, 0xf23c | 0xf23d | 0xf23f) | (0x2001, 0x067c, 0x04e8))
+                || (a, b) == (0x2a0a, 0xf280)
+        }
+    }
+}
+
+fn is_public_relay_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a,b,_,_] = v4.octets();
+            !v4.is_private() && !v4.is_loopback() && !v4.is_link_local()
+                && a != 0 && a < 224 && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 198 && (18..=19).contains(&b))
+        }
+        IpAddr::V6(v6) => v6.segments()[0] & 0xe000 == 0x2000,
+    }
+}
+
+fn permitted_route(dial: &str, domain: &str, path: &str, sni: Option<&str>, secure: bool) -> bool {
+    secure && sni.is_none() && dial == domain && path == WS_PATH && telegram_ws_domain(domain)
+}
 
 // ---------------------------------------------------------------------------
 // WsHandshakeError
@@ -655,11 +664,6 @@ pub fn ws_handshake_timeout(total: Duration) -> Duration {
     }
 }
 
-fn server_name(domain: &str) -> ServerName<'static> {
-    ServerName::try_from(domain.to_string())
-        .unwrap_or_else(|_| ServerName::IpAddress("127.0.0.1".parse::<IpAddr>().unwrap().into()))
-}
-
 // Типизированный handshake: возвращает готовый RawWebSocket без type-erasure.
 async fn handshake_tls(
     read_half: tokio::io::ReadHalf<TlsStream<TcpStream>>,
@@ -667,13 +671,14 @@ async fn handshake_tls(
     domain: &str,
     path: &str,
     timeout: Duration,
+    token: &str,
 ) -> Result<RawWebSocket, WsError> {
     let mut ws_key_bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut ws_key_bytes);
     let ws_key = base64::engine::general_purpose::STANDARD.encode(ws_key_bytes);
     let req = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\n\r\n",
-        path, domain, ws_key
+        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\nAuthorization: Bearer {}\r\n\r\n",
+        path, domain, ws_key, token
     );
     match tokio::time::timeout(timeout, write_half.write_all(req.as_bytes())).await {
         Ok(Ok(())) => {}
@@ -823,8 +828,187 @@ pub async fn ws_connect_once(
     path: &str,
     timeout: Duration,
 ) -> Result<RawWebSocket, WsError> {
-    let secure = !DISABLE_SECURE.load(Ordering::Relaxed);
-    ws_connect_once_full(dial_addr, domain, path, timeout, None, secure).await
+    ws_connect_once_full(dial_addr, domain, path, timeout, None, true).await
+}
+
+const DIAG_PREFIX: &str = "AERO-DIAG";
+const CF_DIAL_DELAY: Duration = Duration::from_millis(250);
+static NETWORK_KIND: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_network_kind(kind: u8) {
+    NETWORK_KIND.store(kind.min(4), Ordering::Relaxed);
+}
+
+fn network_label(kind: u8) -> &'static str {
+    match kind { 1 => "Wi-Fi", 2 => "mobile", 3 => "VPN", 4 => "other", _ => "unknown" }
+}
+
+fn interleave_relay_addrs(addrs: impl IntoIterator<Item = SocketAddr>) -> Vec<SocketAddr> {
+    let (mut v4, mut v6) = (Vec::new(), Vec::new());
+    let mut first_is_v6 = None;
+    for addr in addrs {
+        first_is_v6.get_or_insert(addr.is_ipv6());
+        let target = if addr.is_ipv6() { &mut v6 } else { &mut v4 };
+        if target.len() < 4 && !target.contains(&addr) { target.push(addr); }
+    }
+    let (preferred, alternate) = if first_is_v6.unwrap_or(false) { (v6, v4) } else { (v4, v6) };
+    let mut ordered = Vec::with_capacity(preferred.len() + alternate.len());
+    let mut others = alternate.into_iter();
+    for one in preferred {
+        ordered.push(one);
+        if let Some(two) = others.next() { ordered.push(two); }
+    }
+    ordered.extend(others);
+    ordered
+}
+
+// Pace transport attempts; the caller defines success as TCP plus verified TLS.
+async fn race_relay_candidates<F, Fut, T>(
+    addrs: &[SocketAddr], delay: Duration, connect: F,
+) -> Result<T, WsError>
+where F: Fn(SocketAddr) -> Fut,
+      Fut: std::future::Future<Output = Result<T, WsError>>,
+{
+    let mut addrs = addrs.iter().copied().peekable();
+    let mut pending = FuturesUnordered::new();
+    let mut last_error = WsError::Io(std::io::ErrorKind::AddrNotAvailable.into());
+    let Some(first) = addrs.next() else { return Err(last_error); };
+    pending.push(connect(first));
+    loop {
+        if addrs.peek().is_none() {
+            while let Some(result) = pending.next().await {
+                match result { Ok(value) => return Ok(value), Err(err) => last_error = err }
+            }
+            return Err(last_error);
+        }
+        tokio::select! {
+            biased;
+            result = pending.next() => match result {
+                Some(Ok(value)) => return Ok(value),
+                Some(Err(err)) => last_error = err,
+                None => {}
+            },
+            _ = tokio::time::sleep(delay), if pending.len() < 4 => {}
+        }
+        if let Some(next) = addrs.next() { pending.push(connect(next)); }
+    }
+}
+
+struct DirectTrace<'a> {
+    domain: &'a str,
+    network: &'static str,
+    emit: bool,
+    target: Option<SocketAddr>,
+    stage: &'static str,
+    stage_start: Instant,
+    result: String,
+    timings_ms: Vec<(&'static str, u128)>,
+    candidates: String,
+    peer: Option<std::net::SocketAddr>,
+}
+
+impl<'a> DirectTrace<'a> {
+    fn new(domain: &'a str) -> Self {
+        Self {
+            domain,
+            network: network_label(NETWORK_KIND.load(Ordering::Relaxed)),
+            emit: true,
+            target: None,
+            stage: "DNS",
+            stage_start: Instant::now(),
+            result: "cancelled".into(),
+            timings_ms: Vec::with_capacity(4),
+            candidates: "-".into(),
+            peer: None,
+        }
+    }
+
+    fn for_candidate(&self, addr: SocketAddr) -> Self {
+        let mut candidate = Self::new(self.domain);
+        candidate.network = self.network;
+        candidate.target = Some(addr);
+        candidate.candidates.clone_from(&self.candidates);
+        candidate.timings_ms.clone_from(&self.timings_ms);
+        candidate.start("TCP");
+        candidate
+    }
+
+    fn start(&mut self, stage: &'static str) {
+        self.stage = stage;
+        self.stage_start = Instant::now();
+        self.result = "cancelled".into();
+    }
+
+    fn finish<T>(&mut self, result: Result<T, WsError>) -> Result<T, WsError> {
+        self.timings_ms.push((self.stage, self.stage_start.elapsed().as_millis()));
+        self.result = match &result {
+            Ok(_) => "ok".into(),
+            Err(err) => diagnostic_reason(err),
+        };
+        result
+    }
+
+    fn line(&self) -> String {
+        let timings = self.timings_ms.iter()
+            .map(|(stage, ms)| format!("{stage}={ms}ms"))
+            .collect::<Vec<_>>().join(" ");
+        let duration = if self.result == "cancelled" {
+            format!(" elapsed={}ms", self.stage_start.elapsed().as_millis())
+        } else {
+            String::new()
+        };
+        let peer = self.peer.map(|addr| addr.to_string()).unwrap_or_else(|| "-".into());
+        let family = self.peer.or(self.target).map(|addr| if addr.is_ipv6() { "IPv6" } else { "IPv4" }).unwrap_or("-");
+        format!(
+            "{DIAG_PREFIX} host={} stage={} result={}{}; network_start={}; {}; candidates={}; peer={}; family={}; target={}",
+            self.domain, self.stage, self.result, duration, self.network, timings, self.candidates, peer, family,
+            self.target.map(|addr| addr.to_string()).unwrap_or_else(|| "-".into())
+        )
+    }
+}
+
+impl Drop for DirectTrace<'_> {
+    fn drop(&mut self) {
+        if !self.emit { return; }
+        if self.result == "ok" || self.result == "cancelled" {
+            crate::linfo!("{}", self.line());
+        } else {
+            crate::lwarn!("{}", self.line());
+        }
+    }
+}
+
+fn diagnostic_reason(err: &WsError) -> String {
+    match err {
+        WsError::Timeout => "timeout".into(),
+        WsError::Canceled => "cancelled".into(),
+        WsError::Handshake(h) => format!("http_{}", h.status_code),
+        WsError::Io(e) => {
+            if e.get_ref().and_then(|err| err.downcast_ref::<rustls::Error>())
+                .is_some_and(|err| matches!(err, rustls::Error::InvalidCertificate(_)))
+            {
+                return "certificate_rejected".into();
+            }
+            if e.kind() == std::io::ErrorKind::TimedOut {
+                return "timeout".into();
+            }
+            match e.raw_os_error() {
+                Some(code) => format!("{:?}(os={code})", e.kind()),
+                None => format!("{:?}", e.kind()),
+            }
+        }
+        // Never put arbitrary strings from the remote endpoint in the report.
+        WsError::Other(_) => "rejected".into(),
+    }
+}
+
+async fn diagnostic_stage<T>(
+    timeout: Duration,
+    operation: impl std::future::Future<Output = std::io::Result<T>>,
+) -> Result<T, WsError> {
+    tokio::time::timeout(timeout, operation).await
+        .map_err(|_| WsError::Timeout)?
+        .map_err(WsError::Io)
 }
 
 pub async fn ws_connect_once_full(
@@ -835,76 +1019,69 @@ pub async fn ws_connect_once_full(
     sni: Option<&str>,
     secure: bool,
 ) -> Result<RawWebSocket, WsError> {
-    if dial_addr.is_empty() {
-        return Err(WsError::Other("empty dial address".to_string()));
-    }
     let path = if path.is_empty() { WS_PATH } else { path };
-    let target_addr = if secure {
-        format!("{}:443", dial_addr)
-    } else {
-        format!("{}:80", dial_addr)
-    };
+    if !permitted_route(dial_addr, domain, path, sni, secure) {
+        return Err(WsError::Other("Only direct Telegram WSS on port 443 is permitted".into()));
+    }
 
-    let raw_conn = match tokio::time::timeout(timeout, TcpStream::connect(&target_addr)).await {
-        Ok(Ok(c)) => c,
-        Ok(Err(e)) => return Err(WsError::Io(e)),
-        Err(_) => return Err(WsError::Timeout),
-    };
-    set_sock_opts(&raw_conn);
+    let token = RELAY_TOKEN.read().clone();
+    if !valid_relay_token(&token) {
+        return Err(WsError::Other("Cloudflare test key not configured".into()));
+    }
+    let path = relay_path(domain).ok_or_else(|| WsError::Other("Invalid relay route".into()))?;
+    let mut trace = DirectTrace::new(RELAY_HOST);
+    let addrs = trace.finish(diagnostic_stage(timeout, tokio::net::lookup_host((RELAY_HOST, 443))).await)?;
+    // The pinned TLS origin, not a mutable IP list, authenticates the Worker.
+    let approved = interleave_relay_addrs(addrs.filter(|addr| is_public_relay_ip(addr.ip())));
+    if approved.is_empty() {
+        trace.candidates = "no_public_relay_addresses".into();
+        trace.result = "rejected".into();
+        return Err(WsError::Other("No public Cloudflare Worker address".into()));
+    }
+    trace.candidates = approved.iter().take(6).map(|addr| addr.to_string())
+        .collect::<Vec<_>>().join(",");
+    let connector = TlsConnector::from(TLS_CONFIG.clone());
+    let sni_server = ServerName::try_from(RELAY_HOST)
+        .map_err(|_| WsError::Other("Invalid Worker TLS hostname".into()))?;
+    let handshake_timeout = ws_handshake_timeout(timeout);
+    trace.emit = false; // Candidate traces include DNS and the network type from this attempt.
+    let budget = timeout.saturating_add(handshake_timeout).saturating_add(CF_DIAL_DELAY * 3);
+    let (tls_conn, mut trace) = tokio::time::timeout(budget,
+        race_relay_candidates(&approved, CF_DIAL_DELAY, |addr| {
+            let connector = connector.clone();
+            let sni_server = sni_server.clone();
+            let mut candidate = trace.for_candidate(addr);
+            async move {
+                let (raw_conn, peer) = candidate.finish(diagnostic_stage(timeout, async {
+                    let conn = TcpStream::connect(addr).await?;
+                    let peer = conn.peer_addr()?;
+                    Ok((conn, peer))
+                }).await)?;
+                candidate.peer = Some(peer);
+                set_sock_opts(&raw_conn);
+                candidate.start("TLS");
+                let tls = candidate.finish(diagnostic_stage(handshake_timeout,
+                    connector.connect(sni_server, raw_conn)).await)?;
+                Ok((tls, candidate))
+            }
+        })).await.map_err(|_| WsError::Timeout)??;
+
     #[cfg(unix)]
     let raw_fd = {
         use std::os::fd::AsRawFd;
-        raw_conn.as_raw_fd()
+        tls_conn.get_ref().0.as_raw_fd()
     };
     #[cfg(not(unix))]
     let raw_fd = -1;
 
-    if !secure {
-        let (read_half, write_half) = tokio::io::split(raw_conn);
-        return handshake_plain(read_half, write_half, domain, path, timeout)
-            .await
-            .map(|mut ws| {
-                ws.raw_fd = raw_fd;
-                ws
-            });
-    }
-
-    let sni_name = sni.unwrap_or(domain);
-    let use_fronting = sni.is_some();
-    let cfg = if use_fronting {
-        TLS_CONFIG_FRONTING.clone()
-    } else {
-        TLS_CONFIG.clone()
-    };
-    let connector = TlsConnector::from(cfg);
-    let sni_server = server_name(sni_name);
-
-    let handshake_timeout = ws_handshake_timeout(timeout);
-    let tls_conn =
-        match tokio::time::timeout(handshake_timeout, connector.connect(sni_server, raw_conn)).await {
-            Ok(Ok(c)) => c,
-            Ok(Err(e)) => {
-                if e.kind() != std::io::ErrorKind::ConnectionReset {
-                    ldebug!(" ws tls fail {} via {}: {}", domain, dial_addr, e);
-                }
-                return Err(WsError::Io(e));
-            }
-            Err(_) => {
-                ldebug!(" ws tls fail {} via {}: timeout", domain, dial_addr);
-                return Err(WsError::Timeout);
-            }
-        };
-
     let (read_half, write_half) = tokio::io::split(tls_conn);
-    handshake_tls(read_half, write_half, domain, path, timeout)
-        .await
-        .map(|mut ws| {
-            ws.raw_fd = raw_fd;
-            ws
-        })
+    trace.start("WS");
+    let mut ws = trace.finish(handshake_tls(read_half, write_half, RELAY_HOST, &path, timeout, &token).await)?;
+    ws.raw_fd = raw_fd;
+    if let Some(peer) = trace.peer { crate::linfo!("Cloudflare WSS: {} via {} (TLS verified)", domain, peer); }
+    Ok(ws)
 }
 
-// wsConnect: пытается ip, при необходимости резолвит DoH
 pub async fn ws_connect(
     ip: &str,
     domain: &str,
@@ -915,47 +1092,16 @@ pub async fn ws_connect(
 }
 
 pub async fn ws_connect_full_opts(
-    ip: &str,
+    _ip: &str,
     domain: &str,
     path: &str,
     timeout: f64,
     sni: Option<&str>,
     secure_opt: Option<bool>,
 ) -> Result<RawWebSocket, WsError> {
-    let path = if path.is_empty() { WS_PATH } else { path };
-    let attempt_timeout = ws_connect_timeout(timeout);
-    let secure = secure_opt.unwrap_or(!DISABLE_SECURE.load(Ordering::Relaxed));
-
-    let primary_addr = if ip.trim().is_empty() {
-        domain.to_string()
-    } else {
-        ip.trim().to_string()
-    };
-
-    match ws_connect_once_full(&primary_addr, domain, path, attempt_timeout, sni, secure).await {
-        Ok(ws) => return Ok(ws),
-        Err(e) => {
-            if primary_addr == domain && primary_addr.parse::<IpAddr>().is_err() {
-                if let Some(resolved) = crate::cfproxy::resolve_doh(domain).await {
-                    if !resolved.is_empty() && resolved != primary_addr {
-                        return ws_connect_once_full(
-                            &resolved,
-                            domain,
-                            path,
-                            attempt_timeout,
-                            sni,
-                            secure,
-                        )
-                        .await;
-                    }
-                }
-            }
-            Err(e)
-        }
-    }
+    ws_connect_once_full(domain, domain, path, ws_connect_timeout(timeout), sni, secure_opt.unwrap_or(true)).await
 }
 
-// connectOneWS: перебор доменов (pool refill path, fronting-first как в оригинале)
 pub async fn connect_one_ws(ip: &str, domains: &[String]) -> Option<RawWebSocket> {
     connect_one_ws_full(ip, domains, WS_PATH, WS_POOL_CONNECT_TIMEOUT).await
 }
@@ -966,49 +1112,197 @@ pub async fn connect_one_ws_full(
     path: &str,
     timeout: f64,
 ) -> Option<RawWebSocket> {
-    // Поведение pool._connect_one: сначала fronting (sni=sprinthost.ru),
-    // затем обычное соединение; Timeout/Reset → fronting fallback.
-    let fronting_first = crate::proxy::ws_pool_fronting_first();
     for d in domains {
-        if fronting_first {
-            if let Some(ws) = connect_fronted(ip, d, path).await {
-                return Some(ws);
-            }
-        }
-        match ws_connect_full_opts(ip, d, path, timeout, None, Some(true)).await {
-            Ok(ws) => {
-                crate::proxy::set_ws_pool_fronting_first(false);
-                return Some(ws);
-            }
-            Err(WsError::Timeout) | Err(WsError::Io(_)) => {
-                if fronting_first {
-                    // как в оригинале: при fronting-first таймаут → сразу fronted
-                    return connect_fronted(ip, d, path).await;
-                }
-                if let Some(ws) = connect_fronted(ip, d, path).await {
-                    return Some(ws);
-                }
-            }
-            Err(WsError::Handshake(h)) => {
-                if h.is_redirect() {
-                    continue;
-                }
-                return None;
-            }
-            Err(_) => return None,
+        if let Ok(ws) = ws_connect_full_opts(ip, d, path, timeout, None, Some(true)).await {
+            return Some(ws);
         }
     }
     None
 }
 
-pub async fn connect_fronted(ip: &str, domain: &str, path: &str) -> Option<RawWebSocket> {
-    let path = if path.is_empty() { WS_PATH } else { path };
-    match ws_connect_full_opts(ip, domain, path, WS_POOL_FRONTING_TIMEOUT, Some(FRONTING_SNI), Some(true)).await {
-        Ok(ws) => {
-            STATS.connections_fronting.fetch_add(1, Ordering::Relaxed);
-            crate::proxy::set_ws_pool_fronting_first(true);
-            Some(ws)
+#[cfg(test)]
+mod direct_policy_tests {
+    use super::*;
+    #[test]
+    fn addresses_keep_first_family_and_interleave_without_duplicates() {
+        let v6a: SocketAddr = "[::1]:101".parse().unwrap();
+        let v6b: SocketAddr = "[::1]:102".parse().unwrap();
+        let v4a: SocketAddr = "127.0.0.1:101".parse().unwrap();
+        let v4b: SocketAddr = "127.0.0.1:102".parse().unwrap();
+        assert_eq!(interleave_relay_addrs([v6a, v6b, v6a, v4a, v4b]), [v6a, v4a, v6b, v4b]);
+        assert_eq!(interleave_relay_addrs([v4a, v4b, v6a]), [v4a, v6a, v4b]);
+    }
+
+    #[tokio::test]
+    async fn pending_ipv6_does_not_block_ipv4() {
+        let v6: SocketAddr = "[::1]:101".parse().unwrap();
+        let v4: SocketAddr = "127.0.0.1:101".parse().unwrap();
+        let winner = tokio::time::timeout(Duration::from_secs(2),
+            race_relay_candidates(&[v6, v4], Duration::from_millis(10), |addr| async move {
+                if addr.is_ipv6() { std::future::pending::<()>().await; }
+                Ok(addr)
+            })).await.unwrap().unwrap();
+        assert_eq!(winner, v4);
+    }
+
+    #[tokio::test]
+    async fn fast_failure_advances_before_stagger_delay() {
+        let v6: SocketAddr = "[::1]:101".parse().unwrap();
+        let v4: SocketAddr = "127.0.0.1:101".parse().unwrap();
+        let winner = tokio::time::timeout(Duration::from_secs(2),
+            race_relay_candidates(&[v6, v4], Duration::from_secs(15), |addr| async move {
+                if addr.is_ipv6() { Err(WsError::Io(std::io::ErrorKind::ConnectionRefused.into())) } else { Ok(addr) }
+            })).await.unwrap().unwrap();
+        assert_eq!(winner, v4);
+    }
+
+    #[tokio::test]
+    async fn only_family_and_complete_failure_are_reported() {
+        let v6: SocketAddr = "[::1]:101".parse().unwrap();
+        let ok = race_relay_candidates(&[v6], Duration::from_secs(1), |addr| async move { Ok(addr) }).await;
+        assert_eq!(ok.unwrap(), v6);
+        let err = race_relay_candidates(&[v6], Duration::from_secs(1), |_| async { Err::<(),_>(WsError::Io(std::io::ErrorKind::ConnectionRefused.into())) }).await;
+        assert!(matches!(err, Err(WsError::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused));
+    }
+
+    #[tokio::test]
+    async fn alternate_verified_tls_wins_after_first_tcp_connects_but_tls_stalls() {
+        use rustls::ServerConfig;
+        use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        use tokio::net::TcpListener;
+        use tokio_rustls::TlsAcceptor;
+
+        let stalled = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let working = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addresses = [stalled.local_addr().unwrap(), working.local_addr().unwrap()];
+        let stalled_saw_tcp = Arc::new(AtomicBool::new(false));
+        let saw_tcp = stalled_saw_tcp.clone();
+        let stalled_job = tokio::spawn(async move {
+            let (_socket, _) = stalled.accept().await.unwrap();
+            saw_tcp.store(true, Ordering::SeqCst);
+            std::future::pending::<()>().await;
+        });
+
+        let host = "test-relay.invalid";
+        let cert = rcgen::generate_simple_self_signed(vec![host.to_owned()]).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(cert.cert.der().clone()).unwrap();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+        let server = ServerConfig::builder().with_no_client_auth()
+            .with_single_cert(vec![cert.cert.der().clone()], key).unwrap();
+        let working_job = tokio::spawn(async move {
+            let (socket, _) = working.accept().await.unwrap();
+            TlsAcceptor::from(Arc::new(server)).accept(socket).await.unwrap()
+        });
+
+        let cfg = ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        let connector = TlsConnector::from(Arc::new(cfg));
+        let winner = tokio::time::timeout(Duration::from_secs(3),
+            race_relay_candidates(&addresses, Duration::from_millis(40), |addr| {
+                let connector = connector.clone();
+                async move {
+                    let socket = TcpStream::connect(addr).await.map_err(WsError::Io)?;
+                    let name = ServerName::try_from(host).unwrap();
+                    let _tls = connector.connect(name, socket).await.map_err(WsError::Io)?;
+                    Ok(addr)
+                }
+            })).await.unwrap().unwrap();
+        assert_eq!(winner, addresses[1]);
+        assert!(stalled_saw_tcp.load(Ordering::SeqCst));
+        stalled_job.abort();
+        let _ = working_job.await.unwrap();
+    }
+
+    #[test]
+    fn only_fixed_relay_targets_and_safe_credentials() {
+        assert_eq!(relay_path("kws2.web.telegram.org").as_deref(), Some("/relay/kws2"));
+        assert_eq!(relay_path("kws5-1.web.telegram.org").as_deref(), Some("/relay/kws5-1"));
+        assert!(relay_path("kws2.web.telegram.org.evil.test").is_none());
+        assert!(!valid_relay_token(&format!("{}\r\n", "a".repeat(62))));
+        assert!(valid_relay_token(&"a".repeat(64)));
+        assert!(!is_public_relay_ip("127.0.0.1".parse().unwrap()));
+        assert!(!is_public_relay_ip("::ffff:127.0.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn only_approved_telegram_wss_routes() {
+        let domain = "kws2.web.telegram.org";
+        assert!(permitted_route(domain, domain, WS_PATH, None, true));
+        assert!(telegram_ws_domain("kws4-1.web.telegram.org"));
+        for other in ["kws2.web.telegram.org.example.org", "kws6.web.telegram.org", "web.telegram.org", "127.0.0.1"] {
+            assert!(!permitted_route(other, other, WS_PATH, None, true));
         }
-        Err(_) => None,
+        assert!(!permitted_route("127.0.0.1", domain, WS_PATH, None, true));
+        assert!(!permitted_route(domain, domain, WS_PATH, None, false));
+        assert!(!permitted_route(domain, domain, WS_PATH, Some("example.org"), true));
+        assert!(!permitted_route(domain, domain, WS_PATH_TEST, None, true));
+    }
+
+    #[tokio::test]
+    async fn tls_rejects_untrusted_certificate_even_for_correct_hostname() {
+        use rustls::ServerConfig;
+        use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        use tokio::net::TcpListener;
+        use tokio_rustls::TlsAcceptor;
+
+        let host = "kws2.web.telegram.org";
+        let cert = rcgen::generate_simple_self_signed(vec![host.to_owned()]).unwrap();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+        let server = ServerConfig::builder().with_no_client_auth()
+            .with_single_cert(vec![cert.cert.der().clone()], key).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let serve = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            assert!(TlsAcceptor::from(Arc::new(server)).accept(socket).await.is_err());
+        });
+        let conn = TcpStream::connect(addr).await.unwrap();
+        let res = TlsConnector::from(tls_client_config())
+            .connect(ServerName::try_from(host).unwrap(), conn).await;
+        let err = res.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("UnknownIssuer"), "{}", err);
+        assert_eq!(diagnostic_reason(&WsError::Io(err)), "certificate_rejected");
+        serve.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn diagnostic_identifies_timeout_stage_without_changing_error() {
+        let mut trace = DirectTrace::new("kws2.web.telegram.org");
+        trace.finish(Ok(())).unwrap();
+        trace.start("TCP");
+        let failure = diagnostic_stage::<()>(Duration::from_millis(5), std::future::pending()).await;
+        assert!(matches!(trace.finish(failure), Err(WsError::Timeout)));
+        let line = trace.line();
+        assert!(line.contains("stage=TCP result=timeout"), "{}", line);
+        assert!(line.contains("DNS="));
+        assert!(line.contains("TCP="));
+    }
+
+    #[test]
+    fn diagnostic_records_http_status_without_remote_headers() {
+        let mut trace = DirectTrace::new("kws2.web.telegram.org");
+        trace.start("WS");
+        let h = WsHandshakeError {
+            status_code: 403,
+            status_line: "arbitrary remote text".into(),
+            headers: HashMap::new(),
+            location: "https://example.org/".into(),
+        };
+        assert!(trace.finish::<()>(Err(WsError::Handshake(h))).is_err());
+        let line = trace.line();
+        assert!(line.contains("stage=WS result=http_403"));
+        assert!(!line.contains("arbitrary"));
+        assert!(!line.contains("example.org"));
+    }
+
+    #[test]
+    fn only_published_telegram_ranges() {
+        for addr in ["149.154.167.220", "91.105.192.100", "91.108.23.255", "2001:b28:f23d::1", "2a0a:f280::1"] {
+            assert!(telegram_ip(addr.parse().unwrap()), "{}", addr);
+        }
+        for addr in ["149.154.159.255", "149.154.176.0", "91.108.24.0", "104.21.37.105", "127.0.0.1", "::1", "2001:b28:f23e::1"] {
+            assert!(!telegram_ip(addr.parse().unwrap()), "{}", addr);
+        }
     }
 }
